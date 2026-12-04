@@ -1,6 +1,10 @@
 # AGENTS.md：接手本项目的 AI 先读这份
 
-适用于 Claude、Codex、Gemini 等任何模型或工具。读完这份，再读 `docs/DEVLOG.md`（开发历程和每个决定的原因），就可以接着做，不用再问用户已经回答过的问题。
+适用于 Claude、Codex、Gemini 等任何模型或工具。
+
+> **新 session 想省上下文：先只读 `docs/PROGRESS.md`（主进度，约 100 行）**，有需要再按它的索引查这份和 `docs/DEVLOG.md`。
+
+这份是完整手册：读完这份，再读 `docs/DEVLOG.md`（开发历程和每个决定的原因），就可以接着做，不用再问用户已经回答过的问题。
 
 ## 1. 这是什么
 
@@ -42,7 +46,7 @@ src/levels-legacy.js  换下来的旧 40 关，不加载，只是随时能切回
 src/chapters.js       章节（每 20 关一章）、陪玩角色（立绘路径、轮廓 mask、6 种语言台词）、奖励（照片/视频路径）
 src/main.js           输入、动画、渲染、主页、相册、设置、陪玩角色动画
 src/bg.js             程序绘制的 4 个背景；src/audio.js 合成音效；src/haptics.js 震动（含 iOS 透明开关技巧）；src/i18n.js 6 种语言
-assets/ch1、ch2       游戏用素材（立绘 WebP、照片、视频；ch2 立绘是 Mika 正式图，照片还是占位 SVG）；assets/fonts 是 logo 用的 OFL 字体
+assets/ch1、ch2       游戏用素材（立绘 WebP、照片、视频；ch2 现在是占位 SVG）；assets/fonts 是 logo 用的 OFL 字体
 assets-src/           4K 母版（没进 git，体积大，只在用户的 Mac 上），用 tools/assets.sh 转成游戏用素材
 tools/levelgen/       第一版生成器和验收（cli.js / levelgen.js / curve.js），历史用途，17 个零件上限时代
 tools/gen2/           第二版生成器：第 1-100 关用的就是它（policy / shapes / gen / make-levels / verify）
@@ -72,7 +76,7 @@ docs/                 规格和记录（见第 6 节）
 | `fx-b`（开发主线）。`staging` 分支指向同一个提交 | `staging` → `main` | https://kxun505-505.github.io/neon-loops-staging/ | **测试版**。每次改动都先推到这里 |
 | `main` | `origin` → `main`（仓库 `neon-heist`，原名 neon-loops） | https://kxun505-505.github.io/neon-heist/ | **正式版**。用户明确确认后才更新，目前停在 11-25 的旧版本。旧网址 /neon-loops/ 改名后是 404 |
 | `fx-b` 的完整历史 | `origin` → `dev` | 不发布网站 | 在产品主仓库里备份开发历史，推它不影响正式版 |
-| `fx-heist`（fx-b + 一个打开劫案皮肤、只玩第 28 关的提交） | `cd` → `main`（仓库 `neon-loops-cd`） | https://kxun505-505.github.io/neon-loops-cd/ | **撬锁劫案美术和音效测试关**（11-28 起）。原来的 C+D 特效对比版已弃用，`fx-c` 只留在本地 |
+| ~~`fx-heist`~~ → 12 月起是 `pub-heist`（工作区 `.tools/wt-pub`，现在的开发主线） | `cd` → `main`（仓库 `neon-loops-cd`） | https://kxun505-505.github.io/neon-loops-cd/ | **撬锁劫案美术和音效测试关**（11-28 起）。原来的 C+D 特效对比版已弃用，`fx-c` 只留在本地 |
 
 **发布测试版**
 
@@ -106,15 +110,15 @@ NODE_PATH=.tools/pw/node_modules PLAYWRIGHT_BROWSERS_PATH=.tools/pw/browsers \
 - `.tools/` 没进 git，里面还有 yt-dlp、ffmpeg 和原作视频。
 - 测试用的 Chrome 在 `/Applications/Google Chrome.app`。
 
-## 5. 当前状态（2026-11-29，换模型前的交接）
+## 5. 11-29 交接时的状态（发布情况已过时，现在的网址、分支和进度看 `docs/PROGRESS.md`；下面「已经定下来的」「用户的规矩」仍然有效）
 
 **发布情况**
 
 | 网址 | 内容 | 分支 |
 |---|---|---|
 | 正式版 neon-heist | 停在 11-25 的旧版本 | `main` |
-| 测试版 neon-loops-staging | **11-30 起 = 100 关 + 正式外观 + 第 1-2 环新剧情（第 1-10 关）**（`data-skin="heist" data-look="g"`，5 章，第 20 关后占位女生）。分支 `fx-b`（从 b336dd5 接着做，不含 fx-100 上的第 2 环旧剧情和按钮改动） | `staging` = `fx-b` |
-| 第三个网址 neon-loops-cd | **11-30 起只开第 1-40 关（第 1-2 章）**：`index.html` 的 `data-max-level="40"`，去掉就恢复 100 关。剧情还是 11-29 那版（第 2 环是旧 Dorian 线），G 漫画画法 | `pub-heist` → cd 的 main |
+| 测试版 neon-loops-staging | **11-29 起 = 最新代码 + 100 关 + 正式外观**（`data-skin="heist" data-look="g"`，5 章，第 20 关后占位女生）。分支 `fx-100` | `staging` = `fx-100` |
+| 第三个网址 neon-loops-cd | **第 1 章第 1-5 关剧情小样**，G 漫画画法。`?test=28` 可以打开第 28 关的美术测试 | `pub-heist` → cd 的 main |
 | 开发主线 | 最新的全部代码和文档，备份在 neon-heist 仓库的 `dev` 分支 | `fx-100` → origin 的 `dev` |
 
 - `fx-heist` 分支被另一个 session 的工作区占着（`.tools/wt-heist`），里面是用户**否掉**的「G v2/v3」画法。不要用它发布。发布第三个网址时，用 `pub-heist`：基于 cd/main，合并 fx-b，再用 fx-b 的版本覆盖 `src/`、`style.css`，改 `index.html` 的 data 属性，运行 `tools/stamp.sh`，快进推送。
@@ -125,10 +129,7 @@ NODE_PATH=.tools/pw/node_modules PLAYWRIGHT_BROWSERS_PATH=.tools/pw/browsers \
 - 题材是撬锁劫案，美术规范见 `docs/art-bible.md`（v1.1）。当前采用的画法是测试页的 **G 漫画**（`?skin=heist&look=g`）：墨线、硬边赛璐珞、网点、海报色板、界面层海报风。G v2/v3 被否掉了，A-F 只留作对比。保险柜门板以后不用。
 - 音效：撬锁音效 `src/heist-audio.js`，用户认可了卡位、落槽和声像。零件飞走改成小声的「悄悄开锁」，过关是「保险箱打开」。
 - 剧情：插画加视频，替代原来的照片奖励。规则和第一季逐环大纲见 `docs/story.md`（v2）。
-  - 第 1 章第 1-5 关（11-30 换成 v6 图，剧情按 `docs/Lv1-100story1130.md`）：第 1-4 关各 2 页插画 `assets/ch1/story/ch1-0N-pM.webp`（另有同名 jpg），
-    第 5 关是视频 v01，由第 1-5 集全部 10 页插画合成（第 5 集的 2 页不单独展示）。母版在 `assets-src/ch1/story-v6/`。
-  - 第 6-10 关（11-30）：第 6-9 关各 2 页 `ch1-06-p1` ~ `ch1-09-p2`，第 10 关视频 v02 由 10 页合成（`tools/story-video/v02.txt`）。母版在 `assets-src/ch1/story-r2/`。
-  - 奖励规则：每环前 4 集解锁 1-2 页插画，第 5 集的 1-2 页只合成进视频；视频用 `tools/story-video.sh v01`，页序和字幕在 `tools/story-video/v01.txt`，支持 5-10 页。
+  - 第 1 章第 1-5 关已经接入正式素材：GPT 出的 P1-P4，视频 1 是用 5 张关键帧做成的动态漫画。
   - 结算画面有「每关后看剧情」开关，默认打开；相册里可以一集一集连播。
 - 陪玩女生的反应规则 v2 见 `docs/girl-reactions.md`。Kira 一共 9 个表情，smirk 和 excited 是 11-28 新加的。
 - 左下按钮只留图标，右上金额框缩小，标题只留「章节名 · 章内关卡号」（这几条只在劫案皮肤 E/F/G 里）。首页关卡卡片只显示总关卡号。
@@ -137,8 +138,7 @@ NODE_PATH=.tools/pw/node_modules PLAYWRIGHT_BROWSERS_PATH=.tools/pw/browsers \
 
 **进行中**
 - **第 1-100 关已经上线测试版**（11-29）。100 关 = 5 章，第 5 章 `MIDNIGHT RUN`。第 20 关之后都是占位女生（`PLACEHOLDER_GIRL`），第 1 章仍是 Kira。
-  11-30：第 2 章（TOKYO RAIN）陪玩换成 Mika（9 表情，台词 6 语，背景 bg.js 第 6 个场景「东京雨夜」，电影感画风下第 2 章也用它）。
-  待办：第 3 章起的正式女生和关卡提示文案（6 种语言），第 14 关以后现在没有提示条。
+  待办：第 2 章起的正式女生和关卡提示文案（6 种语言），第 14 关以后现在没有提示条。
 - 指标缓存：`levels-pool/src-cache/` 和每个 `L0xx.json` 里都有，不要删。缓存只看规则代码、排版代码、生成器和女生轮廓，改台词不会让它失效。
 
 **待办**
@@ -163,6 +163,8 @@ NODE_PATH=.tools/pw/node_modules PLAYWRIGHT_BROWSERS_PATH=.tools/pw/browsers \
 | `docs/ch1-story-pack.md` | 第 1 章前 5 关剧情小样的出图需求包（给 GPT）；`tools/gpt-pack.py` 按它生成压缩包 |
 | `docs/girl-reactions.md` | 陪玩女生的反应规则（表情、触发、冷却、台词组） |
 | `docs/art-bible.md` | **美术规范**：场景层写实 + 界面层海报风，光源、7 色色板、字体、投影、女生画法、禁止项。所有出图都按它做 |
+| `docs/PROGRESS.md` | **主进度**：现在的网址和分支、怎么发第三个链接、本机出图、各章状态、待办。新 session 先读它 |
+| `docs/beach-select-gpt.md` | 沙滩排球选关画面 v3：人物、镜头、站位、母版位置 |
 | `docs/DEVLOG.md` | **开发历程**：按时间记录用户的每个要求、做法、被否掉的方案和原因、用户反馈 |
 | `docs/level-rules.md` | 老规则（17 个零件上限时代）的关卡准则、验收标准 A-F 和指标定义 |
 | `docs/level-rules-v2.md` | **第 1-100 关用的规则**：外径 48、零件 25、缺口 78-96°、配色成套、图案关、立绘禁区 |

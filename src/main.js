@@ -15,9 +15,8 @@
   const TEST_TO = +((location.search.match(/[?&]testto=(\d+)/) || [])[1] || document.documentElement.dataset.testTo || 0);
   document.documentElement.classList.toggle('skin-heist', HEIST);
   document.documentElement.classList.toggle('test-solo', !!TEST_LEVEL);
-  // 11-29 用户要求：测试期默认全解锁（1-100 关 + 全部章节/剧情），不用再手动带 ?unlock。
-  // 发布前把这行改回 /[?&]unlock/ 即可；想复现"新存档只有第 1 关能点"的锁链，访问时带 ?locked。
-  const UNLOCK_ALL = !!TEST_LEVEL || !/[?&]locked/.test(location.search);
+  // 11-29 用户要求测试期默认全解锁；11-30 改回：新存档只开第 1 关，不玩就不能看插画/视频
+  const UNLOCK_ALL = !!TEST_LEVEL;
   // 劫案皮肤的两种画法：A 'paint' 烤漆管（默认）；B 'cine' 电影感（高清金属 + 夕阳调色 + 胶片颗粒），?look=cine 或测试页上的切换按钮
   // 优先级：URL 的 ?look= > <html data-look>（正式外观写死，手机换了新版本不会被以前存下的画法拉回去）> localStorage（测试页的 A-G 切换）> 默认 paint
   let LOOK = (location.search.match(/[?&]look=([\w-]+)/) || [])[1] || document.documentElement.dataset.look || (() => { try { return localStorage.getItem('neonheist-look'); } catch (e) { return null; } })() || 'paint';
@@ -93,8 +92,11 @@
   let progress = {};
   try { progress = JSON.parse(localStorage.getItem(PROGRESS_KEY)) || {}; } catch (e) { progress = {}; }
   const unlocked = (n) => UNLOCK_ALL || n === 0 || progress[n - 1] != null;
-  function saveScore(n, sc) {
-    if (progress[n] == null || progress[n] < sc) progress[n] = sc;
+  // 12-02 用户：每关积分固定，重玩也不多给。金额只看关卡号，困难关翻倍；旧存档里的分数统一改成固定值
+  const payout = (n) => (1000 + 100 * n) * (CH.isHard(n) ? 2 : 1);
+  Object.keys(progress).forEach((k) => { progress[k] = payout(+k); });
+  function saveScore(n) {
+    progress[n] = payout(n);
     try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress)); } catch (e) { /* 隐私模式 */ }
   }
 
@@ -104,9 +106,10 @@
   let lastProgress = performance.now(), lastStuck = 0, blockedTaps = [];
   let firstFly = false, hintUsed = false, blockedTotal = 0; // 反应规则用：这一关是否第一次消除、是否用过提示、碰壁了几次
   let drag = null, hint = null, combo = { n: 0, t: 0 };
+  let demo = null; // 新手引导的示范手指：{ x, y, press, alpha }
   let fx = [];            // 各种一次性动画
   let stampAt = 0;        // 劫案皮肤：过关时盖“VAULT OPEN”章的时刻（真实时间）
-  let shakes = {}, lift = {}, flashLinks = {};
+  let shakes = {}, lift = {}, flashLinks = {}, tapGuideT = 0;
   // 特效时钟：结尾慢镜头时只让特效变慢（输入和界面照常）
   let timeScale = 1, fxClock = 0, fxReal = performance.now(), slowmo = null, probeHold = null;
   const fxTime = () => fxClock + (performance.now() - fxReal) * timeScale;
@@ -114,7 +117,42 @@
   // 零件占地（含转动时扫过的凸钉和空夹套杆），排版和特效方向都用它
   let footprint = null;
 
+  // 12-02 用户：开始一关时就把这一关（过关后要看的）和下一关的剧情图先下载好，过关时不用等
+  const preloaded = {};
+  function preloadStory(n) {
+    const ch = chapterOf(n), st = storyOf(n);
+    if (!ch || !st) return;
+    const urls = (st.pages ? st.pages.map((p) => p.img) : [st.poster]).concat(ch.thumbs && ch.thumbs[n] ? [ch.thumbs[n][0]] : []);
+    urls.forEach((u) => { if (!u || preloaded[u]) return; const im = new Image(); im.decoding = 'async'; im.src = u; preloaded[u] = im; });
+    // 视频只先拿开头一小段，进剧情时能马上开始播
+    if (st.video && !preloaded[st.video]) { const v = document.createElement('video'); v.preload = 'metadata'; v.muted = true; v.src = st.video; preloaded[st.video] = v; }
+    // 离线缓存（sw.js）：视频要整段存进手机，断网才能播；图片在上面下载时 sw.js 就顺手存了
+    if (st.video) cacheMedia([st.video, st.poster]);
+  }
+  const pendingCache = [];
+  function cacheMedia(urls) {
+    const sw = navigator.serviceWorker && navigator.serviceWorker.controller;
+    if (sw) sw.postMessage({ type: 'cache', urls }); else pendingCache.push(...urls);
+  }
+  // 已解锁的剧情（相册、点女生回看都能看到的）全部存进手机：开机 4 秒后在后台存，sw.js 里已经有的会跳过
+  function cacheUnlocked() {
+    const urls = [];
+    for (let n = 0; n < LEVELS.length; n++) {
+      const st = storyOf(n), ch = chapterOf(n);
+      if (!st || !storyUnlocked(n)) continue;
+      if (st.pages) st.pages.forEach((pg) => urls.push(pg.img)); else urls.push(st.video, st.poster);
+      if (ch.thumbs && ch.thumbs[n]) urls.push(ch.thumbs[n][0]);
+    }
+    if (urls.length) cacheMedia(urls);
+  }
+  setTimeout(cacheUnlocked, 4000);
+  // 12-02 用户：断网也能看。注册 sw.js；第一次打开时 sw 还没接管，等它接管后把排队的视频补存
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    navigator.serviceWorker.register('sw.js').catch(() => { /* 不支持就当普通网页 */ });
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (pendingCache.length) cacheMedia(pendingCache.splice(0)); else cacheUnlocked(); });
+  }
   function loadLevel(n) {
+    preloadStory(n); preloadStory(n + 1);
     levelIndex = n;
     const lv = LEVELS[n];
     G = C.build(lv);
@@ -126,25 +164,40 @@
     drag = null; hint = null; combo = { n: 0, t: 0 };
     fx = []; shakes = {}; lift = {}; flashLinks = {}; slowmo = null; timeScale = 1; stampAt = 0; rain = []; counted = -1;
     const chap = chapterOf(n);
-    $('lvName').textContent = chap.name + ' · ' + ((n % PER) + 1);
+    $('lvNameText').textContent = chap.name + ' · ' + ((n % PER) + 1);
+    fitLvName();
     $('lvNum').textContent = t('level') + ' ' + (n + 1);
-    bgIndex = qBg != null ? +qBg - 1 : DAY ? 4 : CINE ? (chap.bg === 5 ? 5 : 0) : chap.bg; // 电影感用日落海岸（迈阿密黄金时刻）；第 2 章 Mika 用东京雨夜（11-30）
-    // E 测试页：把第 1 章的 Kira 放进画面看效果（第 28 关属于第 2 章，第 2 章的角色还是占位图）
-    Girl.setChapter(ELOOK && TEST_LEVEL ? (Girl.testChap = Girl.testChap || Object.assign({}, chap, { girl: CH.list[0].girl })) : chap);
+    { const bc = (() => { try { const v = localStorage.getItem('neonheist-bgpick'); return v == null || v === '' ? null : CH.list[+v]; } catch (e) { return null; } })() || chap; // 12-03：选关里「设为背景」选过的章节优先
+      bgIndex = qBg != null ? +qBg - 1 : DAY ? 4 : CINE ? (bc.bg >= 5 ? bc.bg : 0) : bc.bg; } // 电影感用日落海岸；第 2 章东京湾黄昏（12-03）
+    // E 测试页：章节角色还是占位图时，借第 1 章的 Kira 看效果（12-01 起第 2 章有 Mika，不再借）
+    Girl.setChapter(ELOOK && TEST_LEVEL && chap.girl.name === 'Coming soon' ? (Girl.testChap = Girl.testChap || Object.assign({}, chap, { girl: CH.list[0].girl })) : chap);
     lastProgress = performance.now(); blockedTaps = []; firstFly = false; hintUsed = false; blockedTotal = 0;
-    if (n % PER === 0 && progress[n] == null) setTimeout(() => Girl.react('greet'), 600);
+    try { Reel.badge(); Reel.tip(); } catch (e) { /* 开机时 Reel 还没建好 */ }
+    // 有没看过的剧情：这一关开始后第 10 秒，手指在角色身上点 3 下引导去点她，然后淡出。每关一次
+    clearTimeout(tapGuideT); $('girlTap').classList.remove('on');
+    tapGuideT = setTimeout(() => {
+      if (won || levelIndex !== n || document.querySelector('.overlay.show')) return;
+      try { if (!Reel.countNew() || Guide.any()) return; } catch (e) { return; }
+      const el = $('girlTap'); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+      setTimeout(() => el.classList.remove('on'), 2600);
+    }, 10000);
+    if (Guide.on(n)) { /* 引导关：开场白由 Guide 负责 */ }
+    else if (n % PER === 0 && progress[n] == null) setTimeout(() => Girl.react('greet'), 600);
     else if (ELOOK && TEST_LEVEL && !Girl.testGreeted) { Girl.testGreeted = true; setTimeout(() => Girl.react('greet'), 600); }
     $('score').textContent = money(0);
     $('win').classList.remove('show');
     layout();
-    showTip(t('tips')[n] || '');
+    if (!Guide.on(n)) showTip(t('tips')[n] || '');
     if (CH.isHard(n)) showBanner();
-    if (n === 0 && !everDragged) setTimeout(() => { if (levelIndex === 0 && !everDragged) showHint(true); }, 700);
+    if (n === 0 && !everDragged && !Guide.on(0)) setTimeout(() => { if (levelIndex === 0 && !everDragged) showHint(true); }, 700);
+    Guide.enter(n);
   }
 
   let tipTimer = 0;
-  function showTip(text, ms) {
+  // 12-02 用户：顶部黑色提示条只在第 1-5 关出现；玩家一碰屏幕就立刻收起，不等时间到
+  function showTip(text, ms, always) {
     const el = $('tip');
+    if (levelIndex >= 5 && !always) text = '';
     el.textContent = text;
     if (!text) { el.classList.remove('show'); return; } // 没有提示的关卡不显示空条
     el.classList.add('show');
@@ -168,8 +221,10 @@
     if (area.y1 - area.y0 < 200) area.y1 = area.y0 + 200;
     // 不压到右下角的陪玩角色：按立绘的实际轮廓避让，躲不开时整体缩小
     const f = RRLayout.fit(footprint, area, Girl.rects());
+    Girl.syncHit();
     scale = f.scale; ox = f.ox; oy = f.oy;
     const cx = ox + bounds.cx * scale, cy = oy + bounds.cy * scale;
+    RRBg.tone = (location.search.match(/[?&]tone=(a|b|old)\b/) || [])[1] || 'b'; // 12-03 日落海岸默认粉橙晚霞（b），?tone=a / old 预览别的
     RRBg.paint(bg, W, H, DPR, GLOOK ? null : { x: cx, y: cy, r: Math.max(bounds.w, bounds.h) * scale * 0.62 }, bgIndex); // G：海报要亮，棋盘后面不压暗
     if (REAL) bakeGrade();
   }
@@ -179,8 +234,16 @@
     x.save(); x.setTransform(1, 0, 0, 1, 0, 0);
     if (GLOOK) {
       // G：海报漫画的背景是亮的。轻微虚化（远景），稍降一点饱和度让圆环最突出，再整体提亮、加暖
-      const tmp = document.createElement('canvas'); tmp.width = Math.round(w / 2.5); tmp.height = Math.round(h / 2.5);
-      tmp.getContext('2d').drawImage(bg, 0, 0, tmp.width, tmp.height); x.imageSmoothingQuality = 'high'; x.clearRect(0, 0, w, h); x.drawImage(tmp, 0, 0, w, h);
+      // 12-03：漫画画法的背景（墨线、网点）不虚化，否则线条糊掉就没有漫画感了
+      if (!RRBg.crisp(bgIndex)) {
+        // 虚化强的场景分两次缩放（一次缩太狠，Safari 放大回来会出像素块）
+        const k = RRBg.soft(bgIndex);
+        for (const f of k > 2.5 ? [k, k / 2] : [k]) {
+          const tmp = document.createElement('canvas'); tmp.width = Math.round(w / f); tmp.height = Math.round(h / f);
+          const tc = tmp.getContext('2d'); tc.imageSmoothingQuality = 'high'; tc.drawImage(bg, 0, 0, tmp.width, tmp.height);
+          x.imageSmoothingQuality = 'high'; x.clearRect(0, 0, w, h); x.drawImage(tmp, 0, 0, w, h);
+        }
+      }
       x.globalCompositeOperation = 'saturation'; x.fillStyle = 'rgba(128,128,128,0.18)'; x.fillRect(0, 0, w, h);
       x.globalCompositeOperation = 'screen'; x.fillStyle = DAY ? 'rgba(255,240,220,0.12)' : 'rgba(255,170,140,0.22)'; x.fillRect(0, 0, w, h);
       x.restore();
@@ -252,9 +315,12 @@
   }
 
   // ---------- 输入 ----------
+  // 兜底：任何图片都不能开始拖动（老的 Safari 不认 -webkit-user-drag）
+  document.addEventListener('dragstart', (e) => { if (e.target && e.target.tagName === 'IMG') e.preventDefault(); });
+  document.addEventListener('pointerdown', () => { const el = $('tip'); if (el.classList.contains('show')) { clearTimeout(tipTimer); el.style.transition = 'none'; el.classList.remove('show'); void el.offsetWidth; el.style.transition = ''; } }, true);
   cv.addEventListener('pointerdown', (e) => {
     SFX.ensure();
-    if (won || !G || drag) return;
+    if (won || !G || drag || Guide.locked()) return;
     const p = toLogical(e);
     const i = pickRing(p);
     if (i < 0) return;
@@ -359,7 +425,7 @@
         }
       } else if (ev.type === 'open') {
         const L = G.links[ev.k];
-        fx.push({ type: 'slip', L, t0: ft, color: G.rings[L.owner].color });
+        // 12-02 用户：张开不要视觉效果，只留声音和震动
         if (HEIST) HA.gate(G.rings[L.held] ? G.rings[L.held].r : 36, panOf(L.cx)); else SFX.slip();
         HAP.fire('open');
       } else if (ev.type === 'close') {
@@ -377,13 +443,14 @@
     if (flew) {
       combo.n = now - combo.t < 1400 ? combo.n + flew : flew;
       combo.t = now;
-      const gain = flew * 200 * Math.min(combo.n, 5);
-      score += gain;
+      // 进账按“已经飞走的环占几成”涨到本关固定金额；连击只给 ×N 标签和台词，不加钱
+      const nR = S.ring.length, gone = S.ring.filter((a) => !a).length;
+      score = Math.round(payout(levelIndex) * gone / nR / 100) * 100;
       if (!HEIST) $('score').textContent = money(score); // 劫案皮肤：在 frame() 里滚动上涨
       bumpScore();
       const R = G.rings[events.find((e) => e.type === 'fly').i];
       const wx = R.kind === 'bar' ? R.x : R.x, wy = R.kind === 'bar' ? R.y - 30 : R.y - R.r - 20;
-      if (ELOOK) { if (combo.n >= 2) comboTag(combo.n); } // E：棋盘上不弹字，连击放在金额旁边
+      if (ELOOK) { /* 12-03 用户：每关金额固定，连击不加钱，金额旁边不再弹 ×N（连击仍有台词和表情） */ }
       else if (combo.n >= 2 || flew >= 2) {
         const words = HEIST ? ['', '', 'Cracked!', 'Jackpot!', 'Big Score!', 'Untouchable!'] : ['', '', 'Great!', 'Excellent!', 'Amazing!', 'Unreal!'];
         fx.push({ type: 'word', text: words[Math.min(combo.n, 5)], x: wx, y: wy, t0: ft });
@@ -489,7 +556,7 @@
     won = true;
     if (drag) endDrag(null, true);
     const firstClear = progress[levelIndex] == null;
-    saveScore(levelIndex, score);
+    score = payout(levelIndex); saveScore(levelIndex);
     const ci = chapterIndex(levelIndex), chap = chapterOf(levelIndex), rw = CH.rewardAt(levelIndex);
     const st = rw.kind === 'story' ? storyOf(levelIndex) : null;
     const rsrc = st ? (st.pages ? st.pages[0].img : st.poster) : rw.kind === 'photo' ? chap.photos[rw.i] : chap.videos[rw.i];
@@ -500,32 +567,68 @@
     const newBg = firstClear && ci + 1 < CH.list.length && chapterDone(ci);
     // 过关：没用提示、没碰壁算“干净利落”，说夸奖的台词；表情都是 wink
     const cleanRun = !hintUsed && blockedTotal === 0;
-    setTimeout(() => Girl.react(isNew ? rw.kind : cleanRun ? 'clean' : 'clear'), 450);
+    const guideExtra = Guide.onWin(levelIndex); // 引导关：台词由 Guide 说，结算弹窗往后推
+    if (!guideExtra) setTimeout(() => Girl.react(isNew ? (st && !st.pages ? 'video' : rw.kind) : cleanRun ? 'clean' : 'clear'), 450);
     // 劫案皮肤：保险柜门转开（和“保险箱打开”的声音对齐：把手 → 门闩 → 密封嘶声时门开始转）
     if (HEIST) { setTimeout(() => HA.vault(), 550); stampAt = performance.now() + 850; }
-    const wp = $('winPhoto');
-    wp.classList.toggle('show', isNew);
-    wp.classList.toggle('soon', isNew && !rsrc);
-    wp.classList.toggle('isvideo', rw.kind === 'video' || !!(st && !st.pages));
-    if (isNew) {
-      $('winPhotoTitle').textContent = st ? t('newStory') : rw.kind === 'video' ? t('newVideo') : t('newPhoto');
-      $('winPhotoImg').src = (rw.kind === 'photo' || st) && rsrc ? rsrc : (chap.girl ? chap.girl.expr.happy : '');
-      // 剧情卡：点一下就在这里播，播完回到结算画面
-      wp.onclick = () => { if (st) Story.play(storyItems(levelIndex)); else if (rsrc) openViewer(rw.kind === 'video' ? 'video' : 'img', rsrc, ci, rw.kind, rw.i); };
-    }
+    // ---- 过关弹窗 v2（12-01）：没有拖动次数、没有“漂亮/厉害”、没有重玩 ----
+    // 剧情格三种状态：new（第一次通关解锁）/ replay（重玩，点了能重看）/ soon（这关还没有剧情，制作中）
+    const wp = $('winPhoto'), isVid = !!(st && !st.pages);
+    const ring = Math.floor((levelIndex % PER) / SETN), ep = ci * (PER / SETN) + ring + 1, part = (levelIndex % SETN) + 1;
+    const state = st ? (isNew ? 'new' : 'replay') : 'soon';
+    winWatched = false;
+    wp.className = 'wstory show ' + state + (isVid ? ' isvideo' : st ? ' ispages' : '');
+    const th = (chap.thumbs && chap.thumbs[levelIndex]) || (st ? [rsrc, 38] : [chap.girl && chap.girl.expr.happy, 18]);
+    // 先把上一关的图撤掉，新图下载好再显示，不会先闪旧图；下载失败（断网）就用陪玩的脸占位，写明要联网
+    const wi = $('winPhotoImg'), face = chap.girl && (chap.girl.expr.wink || chap.girl.expr.happy);
+    wp.classList.add('wait'); wp.classList.remove('offline');
+    wi.removeAttribute('src');
+    wi.onload = () => wp.classList.remove('wait');
+    wi.onerror = () => {
+      const u = wi.getAttribute('src') || '';
+      if (/\.webp$/.test(u)) { wi.src = u.replace(/\.webp$/, '.jpg'); return; }
+      if (face && u !== face) { wp.classList.add('offline'); wi.style.objectPosition = '50% 18%'; wi.src = face; return; }
+      wp.classList.remove('wait');
+    };
+    wi.style.objectPosition = '50% ' + th[1] + '%';
+    wi.src = th[0] || '';
+    $('winTag').textContent = state === 'new' ? (isVid ? t('tagNewVideo') : t('tagNew')) : state === 'replay' ? t('replayStory') : t('comingSoon');
+    // 剧情格：点一下就在这里播，播完回到结算画面，按钮变回“下一关”
+    wp.onclick = () => {
+      if (!st) return;
+      markSeen(ci, 'story', levelIndex);
+      Story.play(storyItems(levelIndex), () => { winWatched = true; syncWinNext(); });
+    };
+    $('togStory').classList.toggle('hide', !st);
     syncStoryTog();
     $('winBg').classList.toggle('show', newBg);
     if (newBg) $('winBgName').textContent = CH.list[ci + 1].name;
     setTimeout(() => {
       if (HEIST) HA.win(); else SFX.win();
-      const last = levelIndex === LEVELS.length - 1;
-      $('winTitle').textContent = last ? t('demoDone') : t('wins')[levelIndex % 4];
-      $('winScore').textContent = money(score);
-      $('winInfo').textContent = t('moves', { n: moves });
-      $('btnNextLabel').textContent = last ? t('toLevels') : t('next');
+      $('winChap').textContent = chap.name + ' · ' + ((levelIndex % PER) + 1);
+      $('winInfo').textContent = levelIndex === LEVELS.length - 1 ? t('demoDone') : '';
+      syncWinNext();
       HAP.fire('win');
       $('win').classList.add('show');
-    }, HEIST ? 2600 : 1900);
+      // 标题必须一行：放不下就缩字（最小 18px）
+      const wt = $('winTitle'); wt.style.fontSize = '';
+      for (let fs = 28; fs > 18 && wt.scrollWidth > wt.clientWidth; fs -= 1) wt.style.fontSize = fs - 1 + 'px';
+    }, (HEIST ? 2600 : 1900) + guideExtra);
+  }
+  // 主按钮：这一关有新剧情、开关开着、还没在弹窗里看过 →「看剧情 ▶」（看完自动进下一关）；否则「下一关 ›」
+  let winWatched = false;
+  function willPlayStory() { return storyOn() && !!storyOf(levelIndex) && (lastFirstClear || !!TEST_LEVEL) && !winWatched; }
+  function syncWinNext() {
+    const last = levelIndex === LEVELS.length - 1;
+    $('btnNextLabel').textContent = willPlayStory() ? t('watchStory') : last ? t('toLevels') : t('next');
+    // 点击引导分两种：插画页 = 翻看（页数图标 + 页数），视频 = 播放（中间播放键）
+    const st = storyOf(levelIndex), how = $('winHow');
+    // 12-03 用户：不管自动播放开不开，过关弹窗都显示剧情缩略图（12-02 的「开着就隐藏」撤掉）
+    if (!st) { how.innerHTML = ''; return; }
+    if (winWatched) { how.textContent = '✓ ' + t('watched'); return; }
+    how.innerHTML = st.pages
+      ? '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="6" y="2" width="11" height="14" rx="1.5"/><rect x="3" y="4.5" width="11" height="14" rx="1.5"/></svg>' + t('tapToRead') + ' · ' + t('pagesN', { n: st.pages.length })
+      : t('tapToPlay');
   }
 
   // ---------- 提示：求解器算出下一步，用手指动画演示 ----------
@@ -548,7 +651,7 @@
     });
   }
   btn('btnReset', () => loadLevel(levelIndex));
-  btn('btnHint', () => showHint(false));
+  btn('btnHint', () => { if (Guide.locked()) return; showHint(false); });
   // ---------- 设置 ----------
   function syncToggles() {
     $('togMusic').classList.toggle('off', !SFX.music);
@@ -560,7 +663,7 @@
   function closeSettings() { $('settings').classList.remove('show'); }
   btn('btnSettings', openSettings);
   btn('btnCloseSettings', closeSettings);
-  btn('togMusic', () => { SFX.setMusic(!SFX.music); syncToggles(); showTip(t('musicSoon'), 1800); });
+  btn('togMusic', () => { SFX.setMusic(!SFX.music); syncToggles(); showTip(t('musicSoon'), 1800, true); });
   btn('togSound', () => { SFX.toggle(); syncToggles(); });
   btn('togVibe', () => { HAP.set(!HAP.enabled); syncToggles(); });
   // 语言：半透明下拉弹窗，从语言按钮下方展开；选中后短暂高亮再收回
@@ -597,7 +700,6 @@
   // 点弹窗外面收起
   $('settings').addEventListener('pointerdown', (e) => { if (!e.target.closest('#langList') && !e.target.closest('#btnLang')) langOpen(false); });
   function markLang() { [...$('langList').children].forEach((b) => b.classList.toggle('on', b.dataset.code === I18N.lang)); }
-  btn('btnHome', () => { closeSettings(); openMenu(); });
   btn('btnAlbum', openAlbum);
   btn('btnCloseAlbum', () => { $('album').classList.remove('show'); $('albumNew').classList.toggle('on', hasNew()); if ($('menu').classList.contains('show')) renderStrip(homeCh); });
   btn('btnCloseViewer', closeViewer);
@@ -608,6 +710,7 @@
   function refreshTexts() {
     I18N.apply();
     $('lvNum').textContent = t('level') + ' ' + (levelIndex + 1);
+    Reel.badge();
     if ($('menu').classList.contains('show')) openMenu();
     if ($('album').classList.contains('show')) openAlbum();
   }
@@ -615,14 +718,13 @@
   btn('btnNext', () => {
     $('win').classList.remove('show');
     const go = () => { if (TEST_LEVEL) loadLevel(TEST_TO && levelIndex + 1 < TEST_TO ? levelIndex + 1 : TEST_TO ? TEST_LEVEL - 1 : levelIndex); else if (levelIndex < LEVELS.length - 1) loadLevel(levelIndex + 1); else openMenu(); };
-    if (storyOn() && storyOf(levelIndex) && (lastFirstClear || TEST_LEVEL)) Story.play(storyItems(levelIndex), go); else go();
+    if (willPlayStory()) { markSeen(chapterIndex(levelIndex), 'story', levelIndex); Story.play(storyItems(levelIndex), go); } else go();
   });
   btn('togStory', () => { try { localStorage.setItem(STORY_KEY, storyOn() ? '0' : '1'); } catch (e) { /* 隐私模式 */ } syncStoryTog(); });
-  function syncStoryTog() { $('togStory').classList.toggle('on', storyOn()); }
+  function syncStoryTog() { $('togStory').classList.toggle('on', storyOn()); if ($('win').classList.contains('show') || won) syncWinNext(); }
   btn('btnStorySkip', () => Story.finish());
-  btn('btnRetry', () => { $('win').classList.remove('show'); loadLevel(levelIndex); });
   // iPhone：按钮上盖透明原生开关，直接点按就有震感
-  ['btnSettings', 'btnReset', 'btnHint', 'togMusic', 'togSound', 'togVibe', 'btnLang', 'btnHome', 'btnRestart', 'btnCloseSettings', 'btnNext', 'btnRetry', 'togStory']
+  ['btnSettings', 'btnReset', 'btnHint', 'togMusic', 'togSound', 'togVibe', 'btnLang', 'btnRestart', 'btnCloseSettings', 'btnNext', 'togStory']
     .forEach((id) => HAP.attach($(id)));
   I18N.apply();
 
@@ -642,9 +744,9 @@
   const storyUnlocked = (n) => UNLOCK_ALL || cleared(n);
   const Story = (() => {
     const box = $('story'), img = $('storyImg'), vid = $('storyVid'), zones = { top: box.querySelector('.sz-top'), c: box.querySelector('.sz-c'), bot: box.querySelector('.sz-bot') };
-    let q = [], k = 0, done = null, shown = 0, total = 0, timers = [];
+    let q = [], k = 0, done = null, shown = 0, total = 0, timers = [], waiting = false, readyAt = 0;
     function reset() {
-      timers.forEach(clearTimeout); timers = [];
+      timers.forEach(clearTimeout); timers = []; waiting = false; box.classList.remove('loading');
       Object.values(zones).forEach((z) => { z.innerHTML = ''; });
       vid.onended = null; vid.pause();
     }
@@ -653,20 +755,30 @@
       const it = q[k];
       storySeen[it.n] = true;
       try { localStorage.setItem(STORY_SEEN, JSON.stringify(storySeen)); } catch (e) { /* 隐私模式 */ }
+      box.classList.toggle('isvid', !!it.video);
       $('storyCount').textContent = q.length > 1 ? (k + 1) + ' / ' + q.length : '';
       shown = 0; total = 0;
       if (it.page) {
-        vid.style.display = 'none'; img.style.display = ''; img.src = it.page.img;
+        // 12-02 用户：点了「继续」要等下一张插画真正刷新出来，加载完之前的点击一律不算（Skip 除外）
         const bs = it.page.bubbles || [];
         total = bs.length;
-        // 对白一个接一个冒出来（0.35 秒开始，之后每 0.9 秒一个）；点一下立刻全部出来
-        bs.forEach((b, i) => {
-          const el = document.createElement('div');
-          el.className = 'sb at-' + b.at + ' who-' + b.who;
-          el.textContent = b[I18N.lang] || b.en;
-          (b.at === 'c' ? zones.c : /^t/.test(b.at) ? zones.top : zones.bot).appendChild(el);
-          timers.push(setTimeout(() => { el.classList.add('show'); shown = i + 1; }, 350 + i * 900));
-        });
+        waiting = true; box.classList.add('loading');
+        const myK = k, ready = () => {
+          if (k !== myK || !waiting) return;
+          waiting = false; box.classList.remove('loading'); readyAt = performance.now();
+          // 对白一个接一个冒出来（0.35 秒开始，之后每 0.9 秒一个）；点一下立刻全部出来
+          bs.forEach((b, i) => {
+            const el = document.createElement('div');
+            el.className = 'sb at-' + b.at + ' who-' + b.who;
+            el.textContent = b[I18N.lang] || b.en;
+            (b.at === 'c' ? zones.c : /^t/.test(b.at) ? zones.top : zones.bot).appendChild(el);
+            timers.push(setTimeout(() => { el.classList.add('show'); shown = i + 1; }, 350 + i * 900));
+          });
+        };
+        vid.style.display = 'none'; img.style.display = '';
+        img.onload = ready;
+        img.src = it.page.img;
+        if (img.complete && img.naturalWidth) ready();
       } else if (it.video) {
         // 先显示封面帧，避免开始播放前黑屏；视频本身没有声音，静音自动播放在 iPhone 上也能直接开始
         img.style.display = 'none'; vid.style.display = ''; vid.muted = true; vid.poster = it.poster || ''; vid.src = it.video; vid.onended = next;
@@ -678,6 +790,10 @@
     }
     function next() { if (k + 1 < q.length) { k++; show(); } else finish(); }
     function tap() {
+      // 新图还没出来，或刚出来不到 0.3 秒（防连点跳页）：不翻页
+      if (waiting || performance.now() - readyAt < 300) return;
+      // 视频：点画面不跳过（跳过用右上角 Skip）；iPhone 没自动播放时，点一下开始播
+      if (q[k] && q[k].video) { if (vid.paused) vid.play().catch(() => {}); return; }
       if (q[k] && q[k].page && shown < total) {
         timers.forEach(clearTimeout); timers = [];
         box.querySelectorAll('.sb').forEach((e) => e.classList.add('show')); shown = total;
@@ -701,7 +817,13 @@
     }
     box.addEventListener('click', (e) => { if (!e.target.closest('#btnStorySkip') && box.classList.contains('show')) tap(); });
     // 有的 iPhone 不加载 WebP（锁定模式）：换成同名 .jpg
-    img.addEventListener('error', () => { const u = img.getAttribute('src') || ''; if (/\.webp$/.test(u)) img.src = u.replace(/\.webp$/, '.jpg'); });
+    img.addEventListener('error', () => {
+      const u = img.getAttribute('src') || '';
+      if (/\.webp$/.test(u)) { img.src = u.replace(/\.webp$/, '.jpg'); return; }
+      box.classList.add('offline'); // 断网：画面中间写「联网后可以看这段剧情」，对白照常出，点一下继续
+      if (img.onload) img.onload();
+    });
+    img.addEventListener('load', () => { if (img.naturalWidth) box.classList.remove('offline'); });
     return { play, finish };
   })();
   // 相册里的剧情：每 5 关一集，一集点一下就从头连播（插画 + 视频）；「继续看剧情」从第一段没看过的开始
@@ -854,6 +976,230 @@
   }
   btn('btnPlay', playMid);
 
+  // 关卡条放不下「章节名 · 关号」时缩字（最小 13px），不出省略号
+  function fitLvName() {
+    const el = $('lvName'); el.style.fontSize = '';
+    for (let fs = parseFloat(getComputedStyle(el).fontSize), k = 0; k < 8 && el.scrollWidth > el.clientWidth + 1 && fs > 13; k++) { fs -= 1; el.style.fontSize = fs + 'px'; }
+  }
+  window.addEventListener('resize', () => setTimeout(fitLvName, 50));
+  // ---------- 选关 v3（12-03）：沙滩排球画面 + 左右滑动的关卡数字（画面母版和合成脚本在 assets-src/beach/）----------
+  // 上面：一张球场图（assets/beach/court.webp，1024×1536）+ 每人一张抠好的图，按远近叠放，后面的先画。
+  //       每章的女主解锁一章才出现一位；选中的那位身后的光慢慢闪；点她就换到她那一章。没解锁的位置什么都不画。
+  //       Nico（前排右，指着玩家）和 Vivian（前排左）第 1 关就在，点不了。
+  // 下面：这一章已解锁的关，一排数字。最新一关大号橙色、靠在最右边；前面的灰色打勾；往左滑看更早的；点数字直接进关。
+  //       标题行右边「设为背景」：之后所有关卡都用这一章的场景，再点一次换回跟章节走。
+  let pkCh = 0, pkToastT = 0;
+  const BV_NAMES = ['Kira', 'Mika', 'Margaux', '???', '???'];
+  // 站位：球场图里的像素。x 是脚底中点，foot 是图的下边，w/h 是图的大小；sh 是脚下影子的宽，shY 是影子的位置（Kira 跳在空中，影子在脚下面）。
+  // 第 4 章：画面里预留的空位（Kira 和 Mika 中间靠后），出了人物图再填 src。第 5 章画面里还没有位置。
+  const BV_W = 1024, BV_H = 1536;
+  const BV_POS = [
+    { src: 'assets/beach/kira.webp', x: 535, foot: 1250, w: 394, h: 620, sh: 250, shY: 1345 },
+    { src: 'assets/beach/mika.webp', x: 795, foot: 845, w: 235, h: 380, sh: 230 },
+    { src: 'assets/beach/margaux.webp', x: 300, foot: 730, w: 345, h: 250 },
+    { x: 600, foot: 722, w: 130, h: 250 },
+    null,
+  ];
+  const BV_NICO = { src: 'assets/beach/nico.webp', x: 895, foot: 1555, w: 289, h: 860, sh: 320 };
+  const BV_VIV = { src: 'assets/beach/vivian.webp', x: 178, foot: 1495, w: 316, h: 860, sh: 300 };
+  const bvSil = (fill) => '<svg viewBox="0 0 120 160" preserveAspectRatio="none" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%"><path d="M60 10c12 0 21 10 21 23s-9 24-21 24-21-11-21-24 9-23 21-23zM50 56h20v8c18 4 30 30 32 96H18c2-66 14-92 32-96z" fill="' + fill + '" stroke="#1a0b2e" stroke-width="3"/></svg>';
+  function pkToast(text) { const el = $('pkNote'); el.textContent = text; el.classList.add('on'); clearTimeout(pkToastT); pkToastT = setTimeout(() => el.classList.remove('on'), 1700); }
+  function openPicker() {
+    if (won || $('picker').classList.contains('show')) return;
+    pkCh = chapterIndex(levelIndex);
+    $('picker').classList.add('show');
+    renderPicker();
+  }
+  function closePicker() { $('picker').classList.remove('show'); }
+  function bvSlot(cls, p, inner, tag) {
+    const d = document.createElement('div');
+    d.className = 'bvslot ' + cls;
+    const pc = (v, of) => (v / of * 100).toFixed(2) + '%';
+    d.style.left = pc(p.x - p.w / 2, BV_W); d.style.top = pc(p.foot - p.h, BV_H); d.style.width = pc(p.w, BV_W); d.style.height = pc(p.h, BV_H);
+    const shd = p.sh ? '<div class="shd" style="left:50%;top:' + pc((p.shY || p.foot) - (p.foot - p.h), p.h) + ';width:' + pc(p.sh, p.w) + ';height:' + pc(p.sh * 0.2, p.h) + '"></div>' : '';
+    d.innerHTML = shd + '<div class="glow"></div>' + inner + '<div class="hit"></div><div class="tag">' + tag + '</div>';
+    return d;
+  }
+  const bvImg = (src) => '<img src="' + src + '" alt="" draggable="false">';
+  function renderPicker() {
+    const box = $('bvSlots'); box.innerHTML = '';
+    const items = []; // [位置, 元素]，最后按 foot 从小到大放进去（后面的先画）
+    const viv = bvSlot('viv', BV_VIV, bvImg(BV_VIV.src), 'VIVIAN');
+    viv.querySelector('.hit').addEventListener('click', () => { viv.classList.remove('shake'); void viv.offsetWidth; viv.classList.add('shake'); HAP.fire('blocked'); pkToast(t('vivNo')); });
+    items.push([BV_VIV, viv]);
+    items.push([BV_NICO, bvSlot('nico', BV_NICO, bvImg(BV_NICO.src), 'NICO')]);
+    for (let ci = 0; ci < CH.list.length; ci++) {
+      const p = BV_POS[ci];
+      if (!p || !chapterOpen(ci)) continue; // 没解锁或画面里还没位置：不画
+      const d = bvSlot('pick' + (ci === pkCh ? ' sel' : ''), p, p.src ? bvImg(p.src) : bvSil(['#ff8a4c', '#ff4f9a', '#1f9e6e', '#4f9dff', '#a274ff'][ci]), BV_NAMES[ci].toUpperCase());
+      const go = () => { if (ci === pkCh) return; SFX.button(); HAP.fire('tap'); pkCh = ci; renderPicker(); };
+      d.querySelector('.hit').addEventListener('click', go); d.querySelector('.tag').addEventListener('click', go);
+      items.push([p, d]);
+    }
+    items.sort((a, b) => a[0].foot - b[0].foot).forEach(([, d]) => box.appendChild(d));
+    // 底部：章节名 · 女主 · 设为背景
+    $('bvChName').textContent = CH.list[pkCh].name; $('bvGirl').textContent = BV_NAMES[pkCh];
+    const on = bgPick === pkCh, bb = $('bvBg');
+    bb.textContent = on ? '✓ ' + t('bgUsing') : t('bgUse'); bb.classList.toggle('on', on);
+    // 数字条：这一章已解锁的关
+    const strip = $('pkGrid'); strip.innerHTML = '';
+    let last = -1;
+    for (let n = pkCh * PER; n < pkCh * PER + chapterLevels(pkCh); n++) if (unlocked(n)) last = n;
+    for (let n = pkCh * PER; n <= last; n++) {
+      if (!unlocked(n)) continue;
+      const c = document.createElement('button');
+      c.className = 'pkcell' + (cleared(n) ? ' done' : '') + (n === last ? ' latest' : '') + (CH.isHard(n) ? ' hard' : '');
+      c.textContent = n + 1; if (CH.isHard(n)) c.dataset.hard = t('hard');
+      c.setAttribute('aria-label', t('level') + ' ' + (n + 1));
+      c.addEventListener('click', () => { SFX.ensure(); SFX.button(); HAP.fire('tap'); closePicker(); if (n !== levelIndex) loadLevel(n); });
+      strip.appendChild(c);
+    }
+    requestAnimationFrame(() => { strip.scrollLeft = strip.scrollWidth; });
+  }
+  // 设为背景：存成章节号，loadLevel 里用它代替当前章节的背景
+  let bgPick = (() => { try { const v = localStorage.getItem('neonheist-bgpick'); return v == null || v === '' ? null : +v; } catch (e) { return null; } })();
+  btn('bvBg', () => {
+    bgPick = bgPick === pkCh ? null : pkCh;
+    try { if (bgPick == null) localStorage.removeItem('neonheist-bgpick'); else localStorage.setItem('neonheist-bgpick', String(bgPick)); } catch (e) { /* 隐私模式 */ }
+    SFX.button(); HAP.fire('tap');
+    pkToast(bgPick == null ? t('bgFollow') : t('bgAll', { c: CH.list[bgPick].name }));
+    renderPicker(); applyBgPick();
+  });
+  function applyBgPick() {
+    const chap = bgPick != null && CH.list[bgPick] ? CH.list[bgPick] : chapterOf(levelIndex);
+    bgIndex = qBg != null ? +qBg - 1 : DAY ? 4 : CINE ? (chap.bg >= 5 ? chap.bg : 0) : chap.bg;
+    layout();
+  }
+  btn('lvName', openPicker);
+  btn('btnClosePicker', closePicker);
+  $('picker').addEventListener('click', (e) => { if (e.target.id === 'picker') closePicker(); });
+
+  // ---------- 剧情回放（12-02）：点右下角的陪玩角色打开 ----------
+  // 每章 4 集，每集 5 关；每关一格（普通关 = 插画页，第 5 关 = 剧情视频）。
+  // 「继续看」= 本章第一段解锁了还没看过的；都看过 = 最新解锁的那段；一段都没解锁 = 空状态（告诉玩家通关第几关解锁）
+  const Reel = (() => {
+    const box = $('reel');
+    let ci = 0;
+    const has = (n) => !!storyOf(n);
+    const unseen = (n) => has(n) && storyUnlocked(n) && !storySeen[n];
+    function countNew() { let k = 0; for (let n = 0; n < LEVELS.length; n++) if (unseen(n)) k++; return k; }
+    // 12-03 用户：NEW 角标不再显示，改成每关第 10 秒的手指点击引导（tapGuide）
+    function badge() {
+      const b = $('girlBadge');
+      b.textContent = ''; b.classList.remove('on');
+      if (!countNew()) $('girlTap').classList.remove('on');
+    }
+    function thumbOf(n) {
+      const ch = chapterOf(n), th = ch.thumbs && ch.thumbs[n], st = storyOf(n);
+      return th || (st ? [st.pages ? st.pages[0].img : st.poster, 38] : null);
+    }
+    function play(list, back) {
+      if (!list.length) return;
+      box.classList.remove('show');
+      Story.play(list.flatMap(storyItems), () => { badge(); if (back) open(ci, true); });
+    }
+    function open(c, quiet) {
+      if (won || document.querySelector('.overlay.show')) return;
+      ci = c == null ? chapterIndex(levelIndex) : c;
+      render();
+      box.classList.add('show');
+      if (!quiet) { SFX.ensure(); if (HEIST) HA.button(); else SFX.button(); HAP.fire('tap'); Girl.poke(); }
+      try { localStorage.setItem('neonheist-reel-tip', '1'); } catch (e) { /* 隐私模式 */ }
+    }
+    function close() { box.classList.remove('show'); lastProgress = performance.now(); badge(); }
+    function render() {
+      const chap = CH.list[ci], g = chap.girl;
+      // 美术交付后（docs/story-reel-gpt.md）优先用专门的头像 / 封口卡 / 空状态图，没给就用现在的代码画法
+      const art = chap.reelArt || {};
+      $('rlFace').src = art.avatar || (g && (g.expr.wink || g.expr.happy || g.expr.idle)) || '';
+      $('rlFace').classList.toggle('real', !!art.avatar);
+      box.style.setProperty('--rl-locked', art.locked ? 'url("' + art.locked + '")' : 'none');
+      $('rlName').textContent = g && g.name !== 'Coming soon' ? g.name.split(' ')[0] : '';
+      $('rlNote').textContent = '';
+      // 章节：只列有剧情或已开放的章节；锁住的抖一下、写解锁条件
+      const chips = $('rlChapters'); chips.innerHTML = '';
+      CH.list.forEach((c, k) => {
+        if (k > 0 && !chapterOpen(k) && !c.story) return;
+        const open = chapterOpen(k), b = document.createElement('button');
+        const got = Array.from({ length: PER }, (_, j) => k * PER + j).filter((n) => has(n) && storyUnlocked(n)).length;
+        const fresh = Array.from({ length: PER }, (_, j) => k * PER + j).some(unseen);
+        b.className = 'chip' + (k === ci ? ' on' : '') + (open ? '' : ' locked') + (fresh ? ' new' : '');
+        b.innerHTML = (open ? '' : '🔒 ') + c.name + '<small>' + (open && c.story ? got + '/' + PER : '') + '</small>';
+        b.addEventListener('click', () => {
+          SFX.button();
+          if (!open) { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); HAP.fire('blocked'); $('rlNote').textContent = t('bgLocked', { n: PER, c: CH.list[k - 1].name }); return; }
+          ci = k; render();
+        });
+        chips.appendChild(b);
+      });
+      const lv = Array.from({ length: chapterLevels(ci) }, (_, j) => ci * PER + j);
+      const got = lv.filter((n) => has(n) && storyUnlocked(n));
+      // 「继续看」大卡
+      const hero = $('rlHero'), empty = $('rlEmpty');
+      const pickN = got.find((n) => !storySeen[n]) ?? got[got.length - 1];
+      if (pickN == null) {
+        hero.style.display = 'none'; empty.style.display = '';
+        const first = lv.find(has);
+        empty.innerHTML = (art.empty ? '<img src="' + art.empty + '" alt="">' : '') + '<b>' + (chap.story ? '🔒' : '✦') + '</b><small>' + (first != null ? t('unlockAt', { n: first + 1 }) : t('storySoon')) + '</small>';
+      } else {
+        hero.style.display = ''; empty.style.display = 'none';
+        const st = storyOf(pickN), th = thumbOf(pickN), isNew = !storySeen[pickN];
+        hero.className = 'rlhero ' + (st.pages ? 'ispages' : 'isvideo');
+        $('rlHeroImg').src = th[0]; $('rlHeroImg').style.objectPosition = '50% ' + th[1] + '%';
+        $('rlHeroTag').textContent = isNew ? t('reelContinue') : t('reelLatest');
+        $('rlHeroTag').classList.toggle('replay', !isNew);
+        const ep = ci * (PER / SETN) + Math.floor((pickN % PER) / SETN) + 1;
+        $('rlHeroEp').textContent = t('episodeN', { n: ep }) + ' · ' + ((pickN % SETN) + 1) + '/' + SETN + (st.pages ? '' : ' · ' + t('storyVideo'));
+        $('rlHeroTitle').textContent = CH.titleOf(pickN, I18N.lang) || t('levelN', { n: pickN + 1 });
+        hero.onclick = () => { SFX.button(); play([pickN], true); };
+      }
+      // 每集一排 5 格
+      const eps = $('rlEps'); eps.innerHTML = '';
+      for (let set = 0; set * SETN < lv.length; set++) {
+        const row = lv.slice(set * SETN, set * SETN + SETN), ok = row.filter((n) => has(n) && storyUnlocked(n));
+        const ep = ci * (PER / SETN) + set + 1, sec = document.createElement('div');
+        sec.className = 'rlep' + (ok.length ? '' : ' locked');
+        sec.innerHTML = '<div class="rleph"><b>' + t('episodeN', { n: ep }) + '</b><span>' + ok.length + '/' + SETN + '</span>' +
+          (ok.length ? '<button class="rlall" type="button">' + t('reelPlayAll') + '</button>' : '') + '</div><div class="rlrow"></div>';
+        const rr = sec.querySelector('.rlrow');
+        row.forEach((n) => {
+          const st = storyOf(n), open = st && storyUnlocked(n), c = document.createElement('button');
+          c.type = 'button';
+          c.className = 'rlcell' + (open ? ' got' : st ? ' locked' : ' soon') + (open && !storySeen[n] ? ' new' : '') + (st && !st.pages ? ' vid' : '') + (n === pickN ? ' cur' : '');
+          const th = open ? thumbOf(n) : null;
+          c.innerHTML = (th ? '<img src="' + th[0] + '" alt="" loading="lazy" style="object-position:50% ' + th[1] + '%">' : '') +
+            '<span class="lv">' + (n + 1) + '</span>' + (open ? (storySeen[n] ? '<i class="ok">✓</i>' : '<i class="nw">NEW</i>') : '<i class="lk">' + (st ? '🔒' : '…') + '</i>') +
+            (st && !st.pages ? '<i class="pv"></i>' : '');
+          c.setAttribute('aria-label', t('level') + ' ' + (n + 1));
+          c.addEventListener('click', () => {
+            if (open) { SFX.button(); play([n], true); return; }
+            HAP.fire('blocked'); c.classList.remove('shake'); void c.offsetWidth; c.classList.add('shake');
+            $('rlNote').textContent = st ? t('unlockAt', { n: n + 1 }) : t('storySoon');
+          });
+          rr.appendChild(c);
+        });
+        const all = sec.querySelector('.rlall');
+        if (all) all.addEventListener('click', () => { SFX.button(); play(ok, true); });
+        eps.appendChild(sec);
+      }
+      $('rlFoot').textContent = chap.story ? t('reelCount', { a: got.length, b: lv.length }) : '';
+      // 角色的一句话：有新剧情时说“继续”，否则说“想重温哪段”
+      $('rlLine').textContent = Girl.chap === chap ? Girl.line(got.length ? 'reelOpen' : chap.story ? 'reelEmpty' : 'reelSoon') : '';
+    }
+    $('girlHit').addEventListener('click', () => { if (!drag) open(); });
+    btn('btnCloseReel', close);
+    box.addEventListener('click', (e) => { if (e.target.id === 'reel') close(); });
+    // 第一次有剧情可以重看时，角色提醒一次「点我」（只提醒一次）
+    function tip() {
+      if (Guide.any()) return; // 新手引导期间不提醒（不记已提醒，引导结束后再说）
+      try { if (localStorage.getItem('neonheist-reel-tip')) return; } catch (e) { return; }
+      if (!countNew() && !Object.keys(storySeen).length) return;
+      try { localStorage.setItem('neonheist-reel-tip', '1'); } catch (e) { /* 隐私模式 */ }
+      setTimeout(() => { if (!won && !document.querySelector('.overlay.show')) Girl.say(Girl.line('reelTip')); }, 1600);
+    }
+    return { open, close, badge, tip, countNew };
+  })();
+
   // 主页顶部的相册条：这一章的 16 张照片 + 4 段视频，按关卡顺序；滑到最新解锁的那张，下一张模糊预览
   function renderStrip(ci) {
     const box = $('albumStrip'), chap = CH.list[ci];
@@ -982,6 +1328,12 @@
   const Girl = (() => {
     const el = $('girl'), A = $('girlA'), B = $('girlB'), BL = $('girlBlink'), bubble = $('bubble');
     let chap = null, front = A, cur = 'idle', backTimer = 0, bubbleTimer = 0, blinkTimer = 0, lastLine = {}, swapToken = 0, fadeTimer = 0;
+    // 眨眼图解码好了才眨（眨眼时会把正面那张瞬间藏起来，没解码好会闪空）；lastSwap：上次换表情的时间，交叉淡入没走完不眨
+    let blinkReady = false, lastSwap = 0;
+    BL.addEventListener('load', () => {
+      const u = BL.src;
+      (BL.decode ? BL.decode() : Promise.resolve()).then(() => { if (BL.src === u) blinkReady = true; }).catch(() => {});
+    });
     // 有的 iPhone 不加载 WebP（比如开了锁定模式）：只要有一张 WebP 加载失败，就整体换成同名 PNG（540 像素高）
     let noWebp = false;
     const fix = (u) => (noWebp && u ? u.replace(/\.webp$/, '.png') : u);
@@ -1007,21 +1359,21 @@
         if (token !== swapToken) return;
         back.onload = null;
         back.style.zIndex = 2; old.style.zIndex = 1;
-        back.classList.add('on'); front = back;
+        back.classList.add('on'); front = back; lastSwap = performance.now();
         fadeTimer = setTimeout(() => { if (token === swapToken) old.classList.remove('on'); }, 170);
       };
       back.onload = swap;
       back.src = src(expr);
       if (back.complete && back.naturalWidth) swap();
     }
-    function say(text) {
+    function say(text, ms) {
       bubble.textContent = text;
       bubble.classList.remove('show'); void bubble.offsetWidth; bubble.classList.add('show');
       clearTimeout(bubbleTimer);
-      bubbleTimer = setTimeout(() => bubble.classList.remove('show'), 2800);
+      bubbleTimer = setTimeout(() => bubble.classList.remove('show'), ms || 2800);
     }
     // 新的台词分组没写时，借用相近的分组
-    const LINE_FALLBACK = { combo2: 'combo', comboBig: 'combo', clean: 'clear', story: 'clear' };
+    const LINE_FALLBACK = { combo2: 'combo', comboBig: 'combo', clean: 'clear', story: 'clear', photo: 'story' }; // 12-01 照片台词已删，照片奖励借剧情台词
     function pick(group) {
       const L = chap.girl.lines[group] || chap.girl.lines[LINE_FALLBACK[group]];
       const arr = (L && (L[I18N.lang] || L.en)) || [];
@@ -1041,7 +1393,7 @@
     const SPONT = { combo2: 1, combo: 2, comboBig: 3, stuck: 0 };
     let lastSay = 0, lastTier = -1, lastGroupAt = {};
     function react(group) {
-      if (!chap) return;
+      if (!chap || Guide.quiet()) return; // 新手引导期间，陪玩只说引导台词
       const now = performance.now();
       if (group in SPONT) {
         const tier = SPONT[group], cooling = now - lastSay < 4000;
@@ -1059,7 +1411,7 @@
     }
     // 只换表情、不说话（例如这一关第一次消除零件时轻轻笑一下）
     function glance(expr, ms) {
-      if (!chap || performance.now() - lastSay < 2800) return;
+      if (!chap || Guide.quiet() || performance.now() - lastSay < 2800) return;
       show(expr);
       clearTimeout(backTimer);
       backTimer = setTimeout(() => show('idle'), ms || 1200);
@@ -1067,7 +1419,14 @@
     function blinkLoop() {
       clearTimeout(blinkTimer);
       blinkTimer = setTimeout(() => {
-        if (chap && chap.girl.expr.blink && cur === 'idle') { BL.classList.add('on'); setTimeout(() => BL.classList.remove('on'), 130); }
+        if (chap && chap.girl.expr.blink && cur === 'idle' && blinkReady && performance.now() - lastSwap > 400) {
+          // 12-03：原来眨眼图直接叠在 idle 上面。发丝边缘那圈半透明像素叠成两层，变实了，
+          // 外层投影也跟着变深，身后的光就跳一下（用户：「背景光还是跳了一下」）。
+          // 现在眨眼的 130ms 里把正面那张瞬间藏起来，屏幕上始终只有一张立绘。
+          const f = front;
+          f.style.transition = 'none'; f.style.opacity = '0'; BL.classList.add('on');
+          setTimeout(() => { BL.classList.remove('on'); f.style.opacity = ''; void f.offsetWidth; f.style.transition = ''; }, 130);
+        }
         blinkLoop();
       }, 3000 + Math.random() * 3000);
     }
@@ -1079,7 +1438,8 @@
       Object.values(c.girl.expr).forEach((u) => { const im = new Image(); im.decoding = 'async'; im.src = fix(u); });
       swapToken++; clearTimeout(fadeTimer); cur = 'idle'; A.onload = B.onload = null;
       A.src = src('idle'); A.style.zIndex = 2; B.style.zIndex = 1; A.classList.add('on'); hideNow(B); front = A;
-      BL.src = fix(c.girl.expr.blink || '');
+      const nb = fix(c.girl.expr.blink || '');
+      if (BL.getAttribute('src') !== nb) { blinkReady = false; BL.src = nb; } // 同一张图再设一次不会再触发 load
       blinkLoop();
     }
     // 立绘在屏幕上的实际轮廓（没有角色或被隐藏时为空）
@@ -1089,7 +1449,188 @@
       if (!r.width || getComputedStyle(el).display === 'none') return [];
       return RRLayout.girlRects({ left: r.left, top: r.top, width: r.width, height: r.height }, chap.girl.mask);
     }
-    return { setChapter, react, glance, rects, get expr() { return cur; } };
+    // 点角色的热区：每条横带一个透明块，和 rects() 一样大（不加避让留白），所以不会挡到棋盘
+    function syncHit() {
+      const box = $('girlHit'); box.innerHTML = '';
+      if (!chap || !chap.girl || !chap.girl.mask) return;
+      const r = el.getBoundingClientRect();
+      if (!r.width) return;
+      RRLayout.girlRects({ left: r.left, top: r.top, width: r.width, height: r.height }, chap.girl.mask, 0).forEach((q) => {
+        const d = document.createElement('i');
+        d.style.cssText = 'left:' + q.x0 + 'px;top:' + q.y0 + 'px;width:' + (q.x1 - q.x0) + 'px;height:' + (q.y1 - q.y0) + 'px';
+        box.appendChild(d);
+      });
+    }
+    function line(group) { return chap ? pick(group) : ''; }
+    // 新手引导用：指定表情和台词，气泡停留 ms 毫秒（不受冷却限制）
+    function talk(text, expr, ms) {
+      if (!chap) return;
+      lastSay = performance.now();
+      show(expr || 'idle'); say(text, ms);
+      el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+      clearTimeout(backTimer); backTimer = setTimeout(() => show('idle'), (ms || 2800) + 200);
+    }
+    function poke() { show('wink'); el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); clearTimeout(backTimer); backTimer = setTimeout(() => show('idle'), 1600); }
+    return { setChapter, react, glance, rects, syncHit, line, poke, talk, say: (txt) => { show('wink'); say(txt); clearTimeout(backTimer); backTimer = setTimeout(() => show('idle'), 2800); }, get chap() { return chap; }, get expr() { return cur; } };
+  })();
+
+  // ---------- 新手引导（第 1-3 关，每个玩家只做一次，不能取消）----------
+  // 12-04 用户定稿：第 1 关 Kira 自我介绍 → 示范解环 → 恢复 → 玩家自己解；第 2 关示范点不动（夹套闪）→ 恢复 → 玩家自己解，
+  // 5 秒没操作就出提示手；第 3 关不示范，成功后两句话带进第 4 关。存档键 neonheist-guide：'L0'-'L2' 进行中，'done' 做完。
+  // 已有存档的老玩家直接 done；?level= / ?test= / ?noguide、以及嵌在 iframe 里的测试页（除非 ?guide=1）都不触发。
+  const Guide = (() => {
+    const KEY = 'neonheist-guide';
+    const TX = {
+      l1a: { en: 'Hey, rookie. Our boss is the best at picking locks. Opening this ring is just as easy.', ja: 'やあ、新人。うちのボスは鍵開けの達人。この輪を外すくらい簡単よ。', ko: '안녕, 신입. 우리 보스는 자물쇠 따기의 달인이야. 이 링을 푸는 것만큼 쉽지.', pt: 'Oi, novato. Nosso chefe é craque em abrir fechaduras. É tão fácil quanto soltar este anel.', zh: '你好新手，我们的老板最擅长的就是开锁，就像解开这个圆环一样简单。', ru: 'Привет, новичок. Наш босс лучше всех вскрывает замки. Снять это кольцо так же просто.' },
+      l1w: { en: 'Awesome! Welcome to our crime syndicate!', ja: '最高！ 私たちの犯罪組織へようこそ！', ko: '대단해! 우리 범죄 조직에 온 걸 환영해!', pt: 'Demais! Bem-vindo ao nosso sindicato do crime!', zh: '太棒了，欢迎加入我们的犯罪集团！', ru: 'Отлично! Добро пожаловать в нашу преступную банду!' },
+      l2a: { en: 'Something holds it. Look at the clamp.', ja: '何かが押さえてる。クランプを見て。', ko: '뭔가가 붙잡고 있어. 클램프를 봐.', pt: 'Algo está segurando. Olha a presilha.', zh: '有东西扣着它，看看那个夹套。', ru: 'Что-то держит его. Смотри на зажим.' },
+      l2b: { en: 'Your turn. Give it a try.', ja: 'さあ、あなたの番よ。', ko: '자, 이번엔 네 차례야.', pt: 'Agora é a sua vez.', zh: '来，你做一次。', ru: 'Теперь ты.' },
+      l2w: { en: "You're going to make the boss a lot of money!", ja: 'ボスをたっぷり儲けさせてくれそうね！', ko: '너라면 보스한테 돈을 아주 많이 벌어 줄 거야!', pt: 'Você vai render muito dinheiro pro chefe!', zh: '你一定能给老板赚很多钱！', ru: 'Ты принесёшь боссу кучу денег!' },
+      l3a: { en: 'No demo this time. Find the ring that is free.', ja: '今回はお手本なし。自由な輪はどれか探して。', ko: '이번엔 시범 없어. 자유로운 링이 어느 건지 찾아봐.', pt: 'Sem demonstração desta vez. Ache o anel que está livre.', zh: '这次我不示范了。找找哪个环是自由的。', ru: 'В этот раз без показа. Найди свободное кольцо.' },
+      l3w1: { en: "Nice. Warm-up's over.", ja: 'いいわね。ウォームアップ終了。', ko: '좋아. 워밍업은 끝났어.', pt: 'Boa. O aquecimento acabou.', zh: '不错，热身结束了。', ru: 'Неплохо. Разминка окончена.' },
+      l3w2: { en: "The next one's the real job. Stay close, rookie.", ja: '次は本番よ。ついてきて、新人。', ko: '다음은 진짜 작업이야. 바짝 따라와, 신입.', pt: 'A próxima é o trabalho de verdade. Fica perto, novato.', zh: '下一关是真家伙，跟紧我，新手。', ru: 'Дальше настоящее дело. Держись рядом, новичок.' },
+    };
+    const tx = (k) => TX[k][I18N.lang] || TX[k].en;
+    let state = 'done', persist = false, token = 0, locked = false, practice = null, restoring = false;
+    const save = () => { if (persist) { try { localStorage.setItem(KEY, state); } catch (e) { /* 隐私模式 */ } } };
+    const on = (n) => state === 'L' + n;
+    const any = () => state !== 'done';
+    function syncUI() {
+      const h = document.documentElement.classList;
+      h.toggle('guiding', any()); h.toggle('guide-nohint', state === 'L0');
+    }
+    function init() {
+      const q = location.search;
+      const off = !!TEST_LEVEL || /[?&](level|noguide)\b/.test(q) || (window.top !== window && !/[?&]guide=1/.test(q));
+      if (off) { state = 'done'; syncUI(); return; }
+      let s = null; try { s = localStorage.getItem(KEY); } catch (e) { /* 隐私模式：当作没做过 */ }
+      const n = Object.keys(progress).length;
+      state = s === 'done' || (s == null && n > 0) || n >= 3 ? 'done' : 'L' + n;
+      persist = true; save(); syncUI();
+    }
+    // 示范手指放在离其他环最远的一侧
+    function awayAngle(i) {
+      const R = G.rings[i]; let sx = 0, sy = 0;
+      G.rings.forEach((o, j) => {
+        if (j === i || !S.ring[j] || o.kind === 'bar') return;
+        const dx = o.x - R.x, dy = o.y - R.y, d = Math.hypot(dx, dy) || 1; sx += dx / d; sy += dy / d;
+      });
+      return Math.hypot(sx, sy) > 0.35 ? Math.atan2(-sy, -sx) : -Math.PI / 2;
+    }
+    const alive = (tk, n) => tk === token && levelIndex === n && !won;
+    function demoEvents(events) {
+      const ft = fxTime(); let flew = 0;
+      for (const e of events) {
+        if (e.type === 'open') { const L = G.links[e.k]; if (HEIST) HA.gate(G.rings[L.held] ? G.rings[L.held].r : 36, panOf(L.cx)); else SFX.slip(); }
+        else if (e.type === 'fly') { flyAway(e.i, ft + flew * 70, flew + 1); flew++; }
+      }
+    }
+    // 示范：手指按住环，真的转动它（和玩家的操作走同一套 C.sweep），不计分、不触发过关
+    function demoDrag(m, ms, tk, n) {
+      return new Promise((res) => {
+        const i = m.ring, R = G.rings[i];
+        if (R.kind === 'bar') { res(); return; }
+        const base = awayAngle(i), t0 = performance.now(); let done = 0;
+        lift[i] = { t0, on: true };
+        if (HEIST) HA.touch(panOf(R.x)); else SFX.grab();
+        (function step() {
+          if (!alive(tk, n)) { demo = null; res(); return; }
+          const k = Math.min(1, (performance.now() - t0) / ms);
+          const e = k < 0.18 ? 0 : k > 0.86 ? 1 : (k - 0.18) / 0.68, p = e * e * (3 - 2 * e);
+          const d = m.delta * p - done;
+          if (S.ring[i] && Math.abs(d) > 1e-6) { const ev = []; done += C.sweep(G, S, i, d, ev); demoEvents(ev); }
+          const a = base + done;
+          demo = { x: R.x + Math.cos(a) * R.r, y: R.y + Math.sin(a) * R.r, press: Math.min(1, k / 0.18), alpha: Math.min(1, k / 0.18) * (k > 0.9 ? 1 - (k - 0.9) / 0.1 : 1) };
+          if (k >= 1) { lift[i] = { t0: performance.now(), on: false }; demo = null; res(); return; }
+          requestAnimationFrame(step);
+        })();
+      });
+    }
+    // 示范：手指想转一个被扣住的环，转不动（环抖一下、扣着它的夹套闪）
+    function demoTry(i, tk, n) {
+      return new Promise((res) => {
+        const R = G.rings[i], base = awayAngle(i), t0 = performance.now(); let fired = false;
+        lift[i] = { t0, on: true };
+        (function step() {
+          if (!alive(tk, n)) { demo = null; res(); return; }
+          const k = Math.min(1, (performance.now() - t0) / 1500);
+          if (!fired && k > 0.3) {
+            fired = true; shakes[i] = performance.now();
+            if (HEIST) HA.locked(panOf(R.x)); else SFX.locked();
+            HAP.fire('blocked');
+            G.links.forEach((L) => { if (S.link[L.k] && L.owner === i) flashLinks[L.k] = performance.now(); });
+          }
+          const a = base + (k > 0.25 && k < 0.8 ? Math.sin((k - 0.25) * Math.PI * 6) * 0.1 : 0);
+          const fade = Math.min(1, k / 0.2) * (k > 0.88 ? 1 - (k - 0.88) / 0.12 : 1);
+          demo = { x: R.x + Math.cos(a) * R.r, y: R.y + Math.sin(a) * R.r, press: fade, alpha: fade };
+          if (k >= 1) { lift[i] = { t0: performance.now(), on: false }; demo = null; res(); return; }
+          requestAnimationFrame(step);
+        })();
+      });
+    }
+    // 谁扣着环 ring？（扣着它的那只环转不动）
+    function blockerOf(ring) {
+      for (let i = 0; i < G.rings.length; i++) {
+        if (S.ring[i] && C.blockReason(G, S, i) === 'owner' && G.links.some((L) => L.owner === i && S.link[L.k] && L.held === ring)) return i;
+      }
+      return -1;
+    }
+    function restore() { restoring = true; loadLevel(levelIndex); }
+    async function script(n, tk) {
+      const wait = (ms) => new Promise((r) => setTimeout(() => r(alive(tk, n)), ms));
+      const nextMove = () => C.hintMove(G, S, C.hintBudget(G));
+      if (n === 0) {
+        if (!await wait(700)) return;
+        Girl.talk(tx('l1a'), 'happy', 4600);
+        if (!await wait(4900)) return;
+        const m = nextMove(); if (m) await demoDrag(m, 1500, tk, n);
+        if (!await wait(1700)) return;
+        restore();
+        locked = false; showTip(t('tipHint'), 6000); showHint(true);
+        practice = { idle: 5000, last: performance.now() };
+      } else if (n === 1) {
+        if (!await wait(900)) return;
+        const m = nextMove(), bi = m ? blockerOf(m.ring) : -1;
+        if (bi >= 0) { await demoTry(bi, tk, n); if (!alive(tk, n)) return; Girl.talk(tx('l2a'), 'thinking', 3800); if (!await wait(4000)) return; }
+        if (m) await demoDrag(m, 1500, tk, n);
+        if (!await wait(1700)) return;
+        restore();
+        Girl.talk(tx('l2b'), 'smirk', 3000);
+        locked = false; practice = { idle: 5000, last: performance.now() };
+      } else if (n === 2) {
+        if (!await wait(800)) return;
+        Girl.talk(tx('l3a'), 'smirk', 4000);
+        locked = false; practice = { idle: 10000, last: performance.now() };
+      }
+    }
+    // loadLevel 末尾调用
+    function enter(n) {
+      syncUI();
+      if (!on(n)) { locked = false; practice = null; return; }
+      if (restoring) { restoring = false; return; } // 示范后的“恢复”，不重新开始
+      const tk = ++token; locked = true; practice = null;
+      script(n, tk);
+    }
+    // win() 里调用：返回结算弹窗要往后推的毫秒数（0 = 这关不是引导关）
+    function onWin(n) {
+      if (!on(n)) return 0;
+      token++; practice = null; locked = false; $('btnHint').classList.remove('glow');
+      if (n === 0) { state = 'L1'; save(); syncUI(); setTimeout(() => Girl.talk(tx('l1w'), 'excited', 3600), 350); return 1400; }
+      if (n === 1) { state = 'L2'; save(); syncUI(); setTimeout(() => Girl.talk(tx('l2w'), 'wink', 3600), 350); return 1400; }
+      state = 'done'; save(); syncUI();
+      setTimeout(() => Girl.talk(tx('l3w1'), 'excited', 2400), 350);
+      setTimeout(() => Girl.talk(tx('l3w2'), 'wink', 3400), 3000);
+      return 4400;
+    }
+    // 玩家 5 秒（第 3 关 10 秒）没操作：出提示手；第 2、3 关同时让提示键发光
+    setInterval(() => {
+      if (!practice || locked || won || !G || drag || hint || document.querySelector('.overlay.show')) return;
+      if (performance.now() - practice.last < practice.idle) return;
+      showHint(true);
+      if (levelIndex > 0) $('btnHint').classList.add('glow');
+    }, 400);
+    document.addEventListener('pointerdown', () => { if (practice) practice.last = performance.now(); $('btnHint').classList.remove('glow'); }, true);
+    return { init, enter, on, any, quiet: any, locked: () => locked, onWin };
   })();
 
   function stuckReact() {
@@ -1530,9 +2071,9 @@
     const glow = 1 + lf * 1.2 + (hint && hint.i === i ? 0.8 + 0.6 * Math.sin(now / 160) : 0);
     // 普通凸钉先画（会被圆环的管子压住一点，正好长在管子上）；炸弹最后画，否则半径 16 的球会被自己的管子吃掉一半
     for (const k of R.knobs) if (!k.bomb) drawKnob(R, cx, cy, ang, k, glow);
-    // 滑脱后留在主环上的杆和空夹套，跟着主环一起转
+    // 被扣环飞走后留在主环上的杆和空夹套，跟着主环一起转（张开但被扣环还在时，照常画在原位，见下面）
     for (const L of G.links) {
-      if (L.owner !== i || S.link[L.k]) continue;
+      if (L.owner !== i || S.link[L.k] || C.attachedL(S, L)) continue;
       const a = L.stubAt + ang, c = Math.cos(a), sn = Math.sin(a), sg = L.stubIn ? -1 : 1;
       const r0 = R.r + sg * (TUBE / 2 - 2), r1 = R.r + sg * (L.stubLen - 4), re = R.r + sg * L.stubLen;
       lineTube(cx + c * r0, cy + sn * r0, cx + c * r1, cy + sn * r1, R.color, STEM, glow);
@@ -1582,9 +2123,8 @@
 
   function drawClamp(L, now, alpha, sc) {
     let fl = flashLinks[L.k] != null ? Math.max(0, 1 - (now - flashLinks[L.k]) / 700) : 0;
-    const op = C.isOpen(G, S, L);
-    if (op) fl = Math.max(fl, 0.55 + 0.25 * Math.sin(now / 120));
-    drawClampAt(L.mode === 'bar' ? SILVER : G.rings[L.owner].color, L.cx, L.cy, L.clampAng + Math.PI, alpha, sc, fl, now, op ? 'open' : null, L.mode === 'bar');
+    // 12-02 用户：张开的锁扣和咬着的一样画，不闪、不弹锁梁
+    drawClampAt(L.mode === 'bar' ? SILVER : G.rings[L.owner].color, L.cx, L.cy, L.clampAng + Math.PI, alpha, sc, fl, now, null, L.mode === 'bar');
   }
 
   // 夹套：方向 dir 为杆的方向（从主环指向夹套）
@@ -1647,26 +2187,7 @@
       }
       return;
     }
-    // 锁梁：U 形钢条，在远离主环的一侧
-    const sw = w * 0.3, top = -h / 2 - 4.5, lift = st === 'open' ? 3 : st === 'stub' ? 3.5 : 0;
-    ctx.save();
-    ctx.translate(0, -lift);
-    if (st === 'stub') { ctx.translate(-sw, -h / 2); ctx.rotate(-0.55); ctx.translate(sw, h / 2); }
-    const U = () => { ctx.beginPath(); ctx.moveTo(-sw, -h / 2 + 3); ctx.lineTo(-sw, top); ctx.arc(0, top, sw, Math.PI, 0); ctx.lineTo(sw, -h / 2 + 3); };
-    ctx.lineCap = 'butt';
-    ctx.strokeStyle = 'rgba(8,2,20,0.95)'; ctx.lineWidth = 4.4; U(); ctx.stroke();
-    if (GLOOK) {
-      ctx.strokeStyle = INK; ctx.lineWidth = 4.6; U(); ctx.stroke();
-      ctx.strokeStyle = '#d9d6ee'; ctx.lineWidth = 2.4; U(); ctx.stroke();
-    } else if (ELOOK) {
-      // 锁梁的明暗按屏幕方向（主光左上）
-      const sr = rot + (st === 'stub' ? -0.55 : 0);
-      ctx.strokeStyle = litGrad(sr, h * 0.7, STEEL); ctx.lineWidth = 2.8; U(); ctx.stroke();
-    } else {
-      ctx.strokeStyle = '#b9b6cf'; ctx.lineWidth = 2.8; U(); ctx.stroke();
-      ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 0.9; ctx.save(); ctx.translate(-0.5, -0.5); U(); ctx.stroke(); ctx.restore();
-    }
-    ctx.restore();
+    // 12-02 用户：去掉锁扣上的圆形锁环（锁梁），只留锁身
     // 锁身
     ctx.fillStyle = 'rgba(10,2,25,0.95)'; roundRect(-w / 2 - 1.5, -h / 2 - 1.5, w + 3, h + 3, 5); ctx.fill();
     const pg = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
@@ -2132,13 +2653,15 @@
       if (slowmo && sm >= 0 && sm < 0.35) { const k = (1 - sm / 0.35) * 7; sx = (Math.random() - 0.5) * k; sy = (Math.random() - 0.5) * k; }
       ctx.setTransform(DPR * scale, 0, 0, DPR * scale, DPR * (ox + sx), DPR * (oy + sy));
       // 层次：杆 → 环（被拖动的最上面）→ 夹套
-      for (const L of G.links) if (S.link[L.k]) drawStem(L, now);
+      const attached = (L) => S.link[L.k] || C.attachedL(S, L);
+      for (const L of G.links) if (attached(L)) drawStem(L, now);
       const order = [];
       for (let i = 0; i < G.rings.length; i++) if (S.ring[i] && !(drag && drag.i === i)) order.push(i);
       if (drag && S.ring[drag.i]) order.push(drag.i);
       for (const i of order) drawRing(i, now);
-      for (const L of G.links) if (S.link[L.k]) drawClamp(L, now, 1, 1);
+      for (const L of G.links) if (attached(L)) drawClamp(L, now, 1, 1);
       drawHint(now);
+      if (demo) drawHand(demo.x, demo.y, demo.press, demo.alpha);
       drawFx(fxClock);
       if (HEIST) drawStamp(now);
     }
@@ -2212,11 +2735,15 @@
 
   window.addEventListener('resize', resize);
   resize();
+  Guide.init();
   const qLevel = parseInt((location.search.match(/[?&]level=(\d+)/) || [])[1] || TEST_LEVEL, 10) - 1;
   if (qLevel >= 0 && qLevel < LEVELS.length && unlocked(qLevel)) loadLevel(qLevel);
   else loadLevel(Math.max(0, Math.min(LEVELS.length - 1, Object.keys(progress).length)));
   requestAnimationFrame(frame);
-  if (!(qLevel >= 0 && qLevel < LEVELS.length && unlocked(qLevel))) openMenu();
+  // 12-02 用户：打开就直接进当前关卡，不先进主页、不先播剧情（主页的代码保留，测试页还会用）
+  setTimeout(() => { Reel.badge(); fitLvName(); }, 0); // 等 ?lang 生效后再写角标文字
+  // 第一帧画好之后再露出顶栏、底部按钮和陪玩（style.css 里 html:not(.ready) 先藏着），刷新时不会看到空的关卡条和没图的角色框
+  requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.add('ready')));
   if (/[?&]open=settings/.test(location.search)) openSettings();
   if (/[?&]notrans/.test(location.search)) document.body.classList.add('notrans');
   const qReact = (location.search.match(/[?&]react=(\w+)/) || [])[1];
@@ -2243,7 +2770,8 @@
   // 给验证脚本用的接口
   window.__neon = {
     get state() { return { levelIndex, angles: S.angles.slice(), ring: S.ring.slice(), link: S.link.slice(), moves, score, won, dragging: !!drag, frameCount }; },
-    loadLevel, openAlbum, girl: () => Girl.expr, win, story: Story, storyItems, react: (g) => Girl.react(g), // 测试用
+    loadLevel, openAlbum, openMenu, reel: () => Reel, girl: () => Girl.expr, win, story: Story, storyItems, react: (g) => Girl.react(g), // 测试用
+    rings: () => G.rings.map((R, i) => ({ x: R.x, y: R.y, r: R.r, live: S.ring[i] })), // 测试用
     toScreen(x, y) { return { x: ox + x * scale, y: oy + y * scale }; },
   };
 })();

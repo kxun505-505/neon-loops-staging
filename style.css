@@ -178,7 +178,9 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; }
 .g-breathe { animation: gbreathe 3.8s ease-in-out infinite; }
 .girl.pop .g-pop { animation: gpop .38s cubic-bezier(.3,1.6,.5,1); }
 .girl img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: 50% 100%;
-  opacity: 0; transition: opacity .16s; filter: drop-shadow(0 6px 14px rgba(5,0,15,0.55)); }
+  opacity: 0; transition: opacity .16s; }
+/* 12-03：阴影从每张表情图挪到外层，只画一次。原来两张图交叉淡入的 0.17 秒里有两层阴影叠在一起，身后一圈突然变暗（用户看到的"背景闪"） */
+.g-pop { filter: drop-shadow(0 6px 14px rgba(5,0,15,0.55)); }
 .girl img.on { opacity: 1; }
 #girlBlink { transition: none; z-index: 3; }
 @keyframes gsway { 0%, 100% { transform: rotate(-0.6deg); } 50% { transform: rotate(0.6deg); } }
@@ -470,7 +472,7 @@ body:has(#menu.show):not(:has(#album.show)):not(:has(#settings.show)):not(:has(#
 .look-e #tools button span { font-size: 19px; text-shadow: none; }
 .look-e #tools .bi { display: inline-flex; width: 30px; height: 30px; border-radius: 50%; align-items: center; justify-content: center; flex: none;
   border: 2.5px solid var(--ink); color: var(--ink); box-shadow: none; }
-.look-e #tools .bi svg { width: 16px; height: 16px; }
+.look-e #tools .bi svg { width: 20px; height: 20px; }
 .look-e #btnReset .bi { background: #2dd4bf; }
 .look-e #btnHint .bi { background: var(--cream); }
 .look-e #tools button:not(.icon):active { transform: translateY(4px); box-shadow: 0 1px 0 var(--ink); filter: none; }
@@ -491,7 +493,7 @@ body:has(#menu.show):not(:has(#album.show)):not(:has(#settings.show)):not(:has(#
 .look-e #tools button:not(.icon) { min-width: 0; width: 48px; height: 48px; padding: 0; border-radius: 12px; }
 .look-e #tools button span { display: none; }
 .look-e #tools .bi { width: 34px; height: 34px; border: 0; background: none !important; }
-.look-e #tools .bi svg { width: 26px; height: 26px; }
+.look-e #tools .bi svg { width: 28px; height: 28px; }
 .look-e #scoreBox { width: 112px; height: 38px; padding: 0 8px 0 30px; border-radius: 9px; }
 .look-e #scoreBox::before { left: 7px; width: 18px; height: 12px; margin-top: -6px; border-width: 1.5px; }
 .look-e #score { font-size: 19px; }
@@ -525,6 +527,13 @@ body:has(#menu.show):not(:has(#album.show)):not(:has(#settings.show)):not(:has(#
 .story .sb.who-heels { font-style: italic; }
 .story .sb.who-dorian { border-color: #ff4f9a; box-shadow: 0 4px 0 #ff4f9a; }
 .story .sb.who-dorian::after { border-color: #ff4f9a; }
+/* 第 11-20 集：Lark 银灰边，Vivian 酒红边（尾巴同 Kira，朝右下） */
+.story .sb.who-lark::after, .story .sb.who-vivian::after { content: ''; position: absolute; width: 14px; height: 14px; background: #fff4e0;
+  border: 3px solid #1a0b2e; border-top: 0; border-left: 0; right: 22px; bottom: -9px; transform: rotate(45deg); }
+.story .sb.who-lark { border-color: #8a8fa8; box-shadow: 0 4px 0 #8a8fa8; }
+.story .sb.who-lark::after { border-color: #8a8fa8; }
+.story .sb.who-vivian { border-color: #b3123c; box-shadow: 0 4px 0 #b3123c; }
+.story .sb.who-vivian::after { border-color: #b3123c; }
 /* 字幕（「五周前」）：墨色条，没有尾巴 */
 .story .sb.who-caption { background: #1a0b2e; color: #ffc93c; border-color: #ffc93c; border-radius: 4px; font: 400 26px/1.1 Anton, Impact, sans-serif; letter-spacing: 3px; padding: 8px 18px; }
 .story .sb.who-nico { background: #1a0b2e; color: #fff4e0; border-color: #fff4e0; box-shadow: 0 4px 0 rgba(0,0,0,0.5); }
@@ -703,3 +712,309 @@ body:has(#menu.show):not(:has(#album.show)):not(:has(#settings.show)):not(:has(#
 .look-e .astory .scont:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
 .look-e .panel.album { padding-top: 34px; }
 .look-e .panel.album .close { top: 8px; right: 8px; }
+
+/* ---------- 过关弹窗 v2（12-01）：GTA 漫画海报风 ----------
+   斜切热粉横幅（第 N 关 通关）→ 绿色现金贴纸（本关进账）→ 剧情漫画格（竖图局部 + 黄色字幕框 + 角标）→ 自动播放开关 → 一个主按钮
+   规则同 art-bible：3px 墨线、往下的硬投影、Anton 字、不发光、不斜体渐变 */
+.winp { padding: 18px 20px 20px; }
+/* 标题（12-02）：一行「SUNSET COAST · 1 CLEAR」，像海报刊头。不用斜横幅：墨色大字 + 热粉硬投影，下面一粗一细两道刊头线 */
+.look-e .winp .wtitle, .winp .wtitle { margin: 4px 0 0; padding: 0 0 12px; font: 400 28px/1.1 Anton, Impact, sans-serif; letter-spacing: 1px; white-space: nowrap; overflow: hidden;
+  color: var(--ink, #1a0b2e); text-shadow: 0 3px 0 var(--pink, #ff4f9a); text-transform: uppercase; background: none; filter: none;
+  -webkit-background-clip: border-box; background-clip: border-box;
+  border-bottom: 4px solid var(--ink, #1a0b2e); box-shadow: 0 5px 0 var(--cream, #fff4e0), 0 8px 0 var(--pink, #ff4f9a); }
+.winp .wtitle em { font-style: normal; color: var(--pink, #ff4f9a); text-shadow: 0 3px 0 var(--ink, #1a0b2e); }
+.winp #winInfo { margin: 14px 0 0; font-weight: 800; }
+.winp #winInfo:empty { display: none; }
+
+/* 剧情漫画格 */
+.wstory { display: none; position: relative; width: 100%; margin: 30px 0 22px; padding: 0; background: var(--ink, #1a0b2e);
+  border: 3px solid var(--ink, #1a0b2e); border-radius: 6px; box-shadow: 0 5px 0 var(--ink, #1a0b2e); transform: rotate(-1deg); text-align: left; color: var(--ink, #1a0b2e); }
+.wstory.show { display: block; }
+.wstory:active { transform: rotate(-1deg) translateY(3px); box-shadow: 0 2px 0 var(--ink, #1a0b2e); }
+.wstory .wframe { position: relative; display: block; height: 178px; overflow: hidden; border-radius: 3px; }
+.wstory .wframe img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* 网点 + 下沿压暗，让字幕框读得清 */
+.wstory .wframe::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(rgba(26,11,46,0.35) 1px, transparent 1.3px) 0 0 / 5px 5px, linear-gradient(180deg, rgba(26,11,46,0) 55%, rgba(26,11,46,0.55));
+  -webkit-mask: linear-gradient(180deg, transparent 40%, #000); mask: linear-gradient(180deg, transparent 40%, #000); }
+.wstory .wplay { position: absolute; left: 50%; top: 44%; width: 52px; height: 52px; margin: -26px 0 0 -26px; display: grid; place-items: center;
+  border-radius: 50%; background: var(--cream, #fff4e0); border: 3px solid var(--ink, #1a0b2e); box-shadow: 0 4px 0 var(--ink, #1a0b2e);
+  z-index: 1; }
+/* 视频：中间实心三角播放键 */
+.wstory .wplay::before { content: ''; margin-left: 5px; border-style: solid; border-width: 11px 0 11px 18px; border-color: transparent transparent transparent var(--ink, #1a0b2e); }
+/* 插画：没有播放键，卡片后面叠一张纸，表示“好几页，翻着看” */
+.wstory.ispages .wplay { display: none; }
+.wstory.ispages::before { content: ''; position: absolute; inset: 0; transform: translate(7px, 7px) rotate(2deg); background: var(--cream, #fff4e0);
+  border: 3px solid var(--ink, #1a0b2e); border-radius: 6px; box-shadow: 0 4px 0 var(--ink, #1a0b2e); z-index: -1; }
+.wstory.ispages { isolation: isolate; }
+.wstory .whow svg { width: 15px; height: 15px; margin: 0 5px -2px 0; fill: var(--cream, #fff4e0); stroke: var(--ink, #1a0b2e); stroke-width: 1.5; }
+.wstory.isvideo .whow::before { content: '▶ '; font-size: 10px; }
+.wstory .wtag { position: absolute; left: 10px; top: -13px; padding: 4px 9px 5px; font: 400 13px/1 Anton, Impact, sans-serif; letter-spacing: 1.5px;
+  color: var(--cream, #fff4e0); background: var(--pink, #ff4f9a); border: 2px solid var(--ink, #1a0b2e); border-radius: 3px;
+  box-shadow: 0 3px 0 var(--ink, #1a0b2e); transform: rotate(-4deg); text-transform: uppercase; z-index: 2; }
+.wstory.replay .wtag { color: var(--ink, #1a0b2e); background: var(--cream, #fff4e0); }
+.wstory.soon .wtag { color: var(--cream, #fff4e0); background: #6b5a85; }
+.wstory .whow { position: absolute; right: 10px; bottom: 10px; padding: 3px 8px; font: 800 12px/1.3 -apple-system, system-ui, sans-serif;
+  color: var(--cream, #fff4e0); background: rgba(26,11,46,0.78); border-radius: 999px; z-index: 1; }
+.wstory .whow:empty { display: none; }
+/* 制作中：没有剧情可看，用陪玩立绘的脸占位，压暗、去色，不给播放键 */
+.wstory.soon { box-shadow: none; border-style: dashed; cursor: default; }
+.wstory.soon:active { transform: rotate(-1deg); }
+.wstory.soon .wframe img { filter: saturate(0.35) brightness(0.6); }
+.wstory.soon .wplay { display: none; }
+/* 进场：横幅先落下，漫画格滑入，角标最后“盖章” */
+.overlay.show .winp .wtitle { animation: wbDrop .32s cubic-bezier(.2,1.4,.4,1) both; }
+.overlay.show .winp .wstory { animation: wsIn .36s .14s cubic-bezier(.2,1.2,.4,1) both; }
+.overlay.show .winp .wstory .wtag { animation: wsStamp .26s .42s cubic-bezier(.2,1.6,.4,1) both; }
+@keyframes wbDrop { from { transform: translateY(-10px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes wsIn { from { transform: translateY(16px) rotate(-4deg); opacity: 0; } to { transform: rotate(-1deg); opacity: 1; } }
+@keyframes wsStamp { from { transform: scale(1.7) rotate(-12deg); opacity: 0; } to { transform: rotate(-4deg); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .overlay.show .winp .wtitle, .overlay.show .winp .wstory, .overlay.show .winp .wstory .wtag { animation: none; } }
+/* 开关：开着是热粉色；这一关没有剧情时不显示 */
+.winp .storytog { margin: 0 auto 12px; }
+.winp .storytog.hide { display: none; }
+.look-e .storytog.on .sw { background: var(--pink, #ff4f9a); }
+.look-e .storytog .sw i { border: 2px solid var(--ink, #1a0b2e); top: 1px; left: 1px; }
+.winp .row.one button { flex: 1 1 100%; height: 56px; font-size: 20px; }
+.winp .winbg { margin: -14px 0 14px; }
+/* 剧情：下一张插画加载中，提示条换成转圈，不能点着跳页（12-02） */
+.story.loading .shint { opacity: 0.35; }
+.story.loading .sstage::after { content: ''; position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px;
+  border-radius: 50%; border: 4px solid rgba(255,244,224,0.3); border-top-color: #fff4e0; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.story.isvid .shint { display: none; }
+
+/* ---------- 选关（12-02）：左上关卡条变成按钮，右边加一个小下拉角标 ---------- */
+#lvName { cursor: pointer; text-align: left; }
+#lvName .chev { display: inline-block; width: 0; height: 0; margin: 0 0 3px 8px; vertical-align: middle;
+  border-style: solid; border-width: 6px 5px 0 5px; border-color: currentColor transparent transparent transparent; transition: transform .15s; }
+.look-e #lvName:active { transform: skewX(-6deg) translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+body:has(#picker.show) #lvName .chev { transform: rotate(180deg); }
+/* 面板从关卡条下面展开，不挡左上那条，让玩家知道是它打开的 */
+.overlay.picker { align-items: flex-start; padding-top: calc(env(safe-area-inset-top, 0px) + 74px); }
+.overlay.picker .panel.pk { width: min(94vw, 440px); padding: 14px 14px 16px; transform: translateY(-12px); opacity: 0; transition: transform .18s, opacity .18s; }
+.overlay.picker.show .panel.pk { transform: none; opacity: 1; }
+.pk .pkhead { display: flex; align-items: center; justify-content: space-between; margin: 0 0 10px; }
+.pk .pkhead b { font: 400 22px/1 Anton, Impact, sans-serif; letter-spacing: 1.5px; text-transform: uppercase; color: var(--ink, #1a0b2e); }
+.pk .pkchips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 8px; scrollbar-width: none; }
+.pk .pkchips::-webkit-scrollbar { display: none; }
+.pk .pknote { min-height: 0; margin: 0 0 6px; font-size: 13px; font-weight: 800; color: #c0245e; }
+.pk .pknote:empty { display: none; }
+.pk .pkgrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 9px; margin-top: 6px; }
+.pk .pkcell { position: relative; aspect-ratio: 1; display: grid; place-items: center; padding: 0; border-radius: 8px;
+  background: var(--cream, #fff4e0); color: var(--ink, #1a0b2e); border: 3px solid var(--ink, #1a0b2e); box-shadow: 0 4px 0 var(--ink, #1a0b2e); }
+.pk .pkcell .no { font: 400 24px/1 Anton, Impact, sans-serif; }
+.pk .pkcell i { position: absolute; right: 3px; top: 1px; font: 900 12px/1 sans-serif; font-style: normal; color: #1f8a54; }
+.pk .pkcell b { position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%); padding: 1px 4px; font: 400 9px/1.2 Anton, Impact, sans-serif;
+  letter-spacing: 1px; color: var(--cream, #fff4e0); background: var(--pink, #ff4f9a); border: 2px solid var(--ink, #1a0b2e); border-radius: 3px; white-space: nowrap; }
+.pk .pkcell.done { background: #d9f5e4; }
+.pk .pkcell.current { background: linear-gradient(180deg, var(--sun1, #ffc93c) 0 55%, var(--sun2, #ff8a4c) 55% 100%); }
+.pk .pkcell.locked { background: #e6dccb; color: rgba(26,11,46,0.35); box-shadow: 0 2px 0 rgba(26,11,46,0.4); border-color: rgba(26,11,46,0.4); }
+.pk .pkcell.locked i { color: inherit; font-size: 11px; }
+.pk .pkcell:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink, #1a0b2e); }
+.pk .pkcell.shake, .pk .chip.shake { animation: shake .3s; }
+.row.one button { flex: 1 1 100%; }
+.pk .pkhead .close { position: static; flex: none; }
+.pk .chip { flex: none; }
+.pk .chip.locked { color: rgba(26,11,46,0.55); background: #e6dccb; border-color: rgba(26,11,46,0.4); box-shadow: 0 2px 0 rgba(26,11,46,0.4); }
+.pk .pkcell { display: flex; align-items: center; justify-content: center; }
+.pk .pkcell .no { display: block; }
+/* ---------- 剧情回放（12-02）：点右下角的陪玩角色打开 ---------- */
+.girlhit { position: fixed; inset: 0; z-index: 3; pointer-events: none; }
+.girlhit i { position: absolute; pointer-events: auto; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+body:has(.overlay.show) .girlhit i { pointer-events: none; }
+/* NEW 角标：贴在角色左肩，热粉贴纸，轻轻晃 */
+.gbadge { position: absolute; left: 18%; top: 30%; z-index: 4; display: none; padding: 3px 7px 4px; font: 400 12px/1 Anton, Impact, sans-serif; letter-spacing: 1px;
+  color: var(--cream, #fff4e0); background: var(--pink, #ff4f9a); border: 2px solid var(--ink, #1a0b2e); border-radius: 3px; box-shadow: 0 3px 0 var(--ink, #1a0b2e);
+  transform: rotate(-8deg); animation: gbWig 2.4s ease-in-out infinite; pointer-events: none; }
+.gbadge.on { display: block; }
+.girl.left .gbadge { left: auto; right: 18%; }
+/* 12-03 v2：手指点击引导（替代 NEW 角标）。漫画手 + 霓虹粉光，像霓虹灯一样闪现 3 下，每下指尖炸一个粉黄爆点，然后消失 */
+.gtap { position: absolute; left: 62%; top: 66%; z-index: 4; width: 40px; height: 45px; margin: -3px 0 0 -12px; display: none; pointer-events: none;
+  filter: drop-shadow(0 3px 0 rgba(26,11,46,.9)) drop-shadow(0 0 6px rgba(255,79,154,.9)); transform-origin: 12px 3px; }
+.gtap.on { display: block; animation: gtFlash 2.4s steps(1, end) forwards, gtPress 2.4s ease-out forwards; }
+.gtap svg { position: relative; z-index: 1; opacity: .72; } /* 12-03 用户：半透明；位置固定在手和胸之间，各章女生共用这个坐标 */
+.gtap .burst { position: absolute; left: 12px; top: 3px; width: 46px; height: 46px; margin: -23px 0 0 -23px; opacity: 0; transform: scale(.3) rotate(0deg);
+  background: conic-gradient(from 0deg, #ffc93c 0 10%, transparent 10% 20%, #ff4f9a 20% 30%, transparent 30% 40%, #ffc93c 40% 50%, transparent 50% 60%, #ff4f9a 60% 70%, transparent 70% 80%, #ffc93c 80% 90%, transparent 90%);
+  -webkit-mask: radial-gradient(circle, transparent 28%, #000 30%, #000 68%, transparent 70%); mask: radial-gradient(circle, transparent 28%, #000 30%, #000 68%, transparent 70%); }
+.gtap.on .burst { animation: gtBurst 2.4s ease-out forwards; }
+.girl.left .gtap { left: auto; right: 62%; transform: scaleX(-1); }
+/* 闪现：亮 → 灭 → 亮 → 灭 → 亮 → 灭（霓虹灯那种硬切） */
+@keyframes gtFlash { 0% { opacity: 1; } 22% { opacity: 0; } 32% { opacity: 1; } 54% { opacity: 0; } 64% { opacity: 1; } 88%, 100% { opacity: 0; } }
+@keyframes gtPress { 0%, 32%, 64% { translate: 0 -5px; scale: 1.06; } 8%, 40%, 72% { translate: 0 2px; scale: .92; } 16%, 48%, 80%, 100% { translate: 0 0; scale: 1; } }
+@keyframes gtBurst { 0%, 7%, 32%, 39%, 64%, 71% { opacity: 0; transform: scale(.3) rotate(0deg); } 9%, 41%, 73% { opacity: 1; transform: scale(.6) rotate(10deg); } 20%, 52%, 84%, 100% { opacity: 0; transform: scale(1.35) rotate(25deg); } }
+@media (prefers-reduced-motion: reduce) { .gtap.on { animation: gtFade 2.4s linear forwards; } .gtap.on .burst { animation: none; } }
+@keyframes gtFade { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes gbWig { 0%, 80%, 100% { transform: rotate(-8deg); } 86% { transform: rotate(-14deg) scale(1.08); } 92% { transform: rotate(-3deg); } }
+@media (prefers-reduced-motion: reduce) { .gbadge { animation: none; } }
+
+/* 面板：从底部升起，像角色把一叠漫画递过来 */
+.overlay.reel { align-items: flex-end; padding-bottom: env(safe-area-inset-bottom); }
+.overlay.reel .panel.rl { width: min(100vw, 460px); max-height: 86vh; overflow-y: auto; padding: 0 16px 18px; border-radius: 18px 18px 0 0;
+  transform: translateY(40px); opacity: 0; transition: transform .22s cubic-bezier(.2,1.1,.4,1), opacity .18s; text-align: left; }
+.overlay.reel.show .panel.rl { transform: none; opacity: 1; }
+.rl .rlhead { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 10px; margin: 0 -16px 10px; padding: 12px 16px 10px;
+  background: var(--cream, #fff4e0); border-bottom: 3px solid var(--ink, #1a0b2e); }
+.rl .rlface { flex: none; width: 54px; height: 54px; border-radius: 50%; overflow: hidden; border: 3px solid var(--ink, #1a0b2e); background: var(--pink, #ff4f9a); box-shadow: 0 3px 0 var(--ink, #1a0b2e); }
+.rl .rlface img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 6%; transform: scale(2.3); transform-origin: 50% 8%; }
+.rl .rlsay { flex: 1; min-width: 0; position: relative; padding: 7px 10px 8px; background: #fff; border: 2px solid var(--ink, #1a0b2e); border-radius: 10px; }
+.rl .rlsay::before { content: ''; position: absolute; left: -8px; top: 16px; width: 10px; height: 10px; background: #fff; border-left: 2px solid var(--ink, #1a0b2e); border-bottom: 2px solid var(--ink, #1a0b2e); transform: rotate(45deg); }
+.rl .rlsay b { display: block; font: 400 12px/1.1 Anton, Impact, sans-serif; letter-spacing: 1.5px; color: var(--pink, #ff4f9a); text-transform: uppercase; }
+.rl .rlsay span { display: block; font: 700 14px/1.3 -apple-system, system-ui, sans-serif; color: var(--ink, #1a0b2e); }
+.rl .rlhead .close { position: static; flex: none; }
+.rl .pkchips { margin: 0 0 4px; }
+.rl .chip { flex: none; }
+.rl .chip.locked { color: rgba(26,11,46,0.55); background: #e6dccb; border-color: rgba(26,11,46,0.4); box-shadow: 0 2px 0 rgba(26,11,46,0.4); }
+/* 「继续看」大卡：沿用过关弹窗的漫画格 */
+.rlhero { position: relative; display: block; width: 100%; margin: 16px 0 26px; padding: 0; background: var(--ink, #1a0b2e); border: 3px solid var(--ink, #1a0b2e);
+  border-radius: 6px; box-shadow: 0 5px 0 var(--ink, #1a0b2e); transform: rotate(-1deg); text-align: left; }
+.rlhero:active { transform: rotate(-1deg) translateY(3px); box-shadow: 0 2px 0 var(--ink, #1a0b2e); }
+.rlhero .wframe { position: relative; display: block; height: 168px; overflow: hidden; border-radius: 3px; }
+.rlhero .wframe img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.rlhero .wplay { position: absolute; left: 50%; top: 44%; width: 50px; height: 50px; margin: -25px 0 0 -25px; display: grid; place-items: center; border-radius: 50%;
+  background: var(--cream, #fff4e0); border: 3px solid var(--ink, #1a0b2e); box-shadow: 0 4px 0 var(--ink, #1a0b2e); }
+.rlhero .wplay::before { content: ''; margin-left: 5px; border-style: solid; border-width: 10px 0 10px 16px; border-color: transparent transparent transparent var(--ink, #1a0b2e); }
+.rlhero.ispages .wplay { display: none; }
+.rlhero.ispages::before { content: ''; position: absolute; inset: 0; transform: translate(7px, 7px) rotate(2deg); background: var(--cream, #fff4e0);
+  border: 3px solid var(--ink, #1a0b2e); border-radius: 6px; box-shadow: 0 4px 0 var(--ink, #1a0b2e); z-index: -1; }
+.rlhero.ispages { isolation: isolate; }
+.rlhero .wtag { position: absolute; left: 10px; top: -13px; padding: 4px 9px 5px; font: 400 13px/1 Anton, Impact, sans-serif; letter-spacing: 1.5px; color: var(--cream, #fff4e0);
+  background: var(--pink, #ff4f9a); border: 2px solid var(--ink, #1a0b2e); border-radius: 3px; box-shadow: 0 3px 0 var(--ink, #1a0b2e); transform: rotate(-4deg); z-index: 2; text-transform: uppercase; }
+.rlhero .wtag.replay { color: var(--ink, #1a0b2e); background: var(--cream, #fff4e0); }
+.rlhero .rlcap { position: absolute; left: 10px; bottom: -16px; max-width: 80%; padding: 5px 10px 6px; background: var(--sun1, #ffc93c); border: 3px solid var(--ink, #1a0b2e);
+  box-shadow: 0 3px 0 var(--ink, #1a0b2e); z-index: 2; }
+.rlhero .rlcap small { display: block; font: 400 11px/1.2 Anton, Impact, sans-serif; letter-spacing: 1.5px; color: rgba(26,11,46,0.72); text-transform: uppercase; }
+.rlhero .rlcap b { display: block; font: 800 16px/1.2 -apple-system, system-ui, sans-serif; color: var(--ink, #1a0b2e); }
+.rlempty { margin: 14px 0; padding: 16px; border: 3px dashed rgba(26,11,46,0.45); border-radius: 8px; text-align: center; }
+.rlempty b { display: block; font: 800 15px/1.35 -apple-system, system-ui, sans-serif; color: var(--ink, #1a0b2e); }
+.rlempty small { display: block; margin-top: 6px; font: 400 13px/1 Anton, Impact, sans-serif; letter-spacing: 1.5px; color: var(--pink, #ff4f9a); text-transform: uppercase; }
+/* 每集一排 5 格 */
+.rleps { display: flex; flex-direction: column; gap: 14px; }
+.rlep .rleph { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }
+.rlep .rleph b { font: 400 16px/1 Anton, Impact, sans-serif; letter-spacing: 1px; color: var(--ink, #1a0b2e); text-transform: uppercase; }
+.rlep .rleph span { font: 800 12px/1 -apple-system, system-ui, sans-serif; color: rgba(26,11,46,0.55); }
+.rlep .rlall { margin-left: auto; padding: 5px 10px; font: 400 12px/1 Anton, Impact, sans-serif; letter-spacing: 1px; color: var(--ink, #1a0b2e);
+  background: linear-gradient(180deg, var(--sun1, #ffc93c) 0 55%, var(--sun2, #ff8a4c) 55% 100%); border: 2px solid var(--ink, #1a0b2e); border-radius: 6px; box-shadow: 0 3px 0 var(--ink, #1a0b2e); }
+.rlep .rlall::before { content: '▶ '; font-size: 9px; }
+.rlep .rlall:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink, #1a0b2e); }
+.rlep .rlrow { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; }
+.rlcell { position: relative; aspect-ratio: 3 / 4; padding: 0; overflow: hidden; border-radius: 6px; background: #2a1a44; border: 3px solid var(--ink, #1a0b2e); box-shadow: 0 3px 0 var(--ink, #1a0b2e); }
+.rlcell img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.rlcell .lv { position: absolute; left: 3px; bottom: 2px; z-index: 1; font: 400 14px/1 Anton, Impact, sans-serif; color: var(--cream, #fff4e0); text-shadow: 0 2px 0 var(--ink, #1a0b2e); }
+.rlcell i { position: absolute; z-index: 1; font-style: normal; }
+.rlcell .ok { right: 3px; top: 2px; font: 900 12px/1 sans-serif; color: #fff; text-shadow: 0 1px 2px #000; }
+.rlcell .nw { right: 2px; top: 2px; padding: 1px 3px; font: 400 9px/1.1 Anton, Impact, sans-serif; letter-spacing: 0.5px; color: var(--cream, #fff4e0); background: var(--pink, #ff4f9a); border: 1.5px solid var(--ink, #1a0b2e); border-radius: 2px; }
+.rlcell .lk { left: 50%; top: 42%; transform: translate(-50%, -50%); font-size: 15px; opacity: 0.8; }
+/* 视频格：右上一个小播放三角（插画格没有） */
+.rlcell.vid .pv { right: 4px; bottom: 4px; width: 0; height: 0; border-style: solid; border-width: 6px 0 6px 10px; border-color: transparent transparent transparent var(--cream, #fff4e0); filter: drop-shadow(0 1px 0 var(--ink, #1a0b2e)); }
+.rlcell.vid.got .ok, .rlcell.vid.got .nw { right: auto; left: 2px; top: 2px; }
+.rlcell.locked, .rlcell.soon { background: #e6dccb; border-color: rgba(26,11,46,0.4); box-shadow: 0 2px 0 rgba(26,11,46,0.4); }
+.rlcell.locked .lv, .rlcell.soon .lv { color: rgba(26,11,46,0.45); text-shadow: none; }
+.rlcell.cur { outline: 3px solid var(--pink, #ff4f9a); outline-offset: 1px; }
+.rlcell:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink, #1a0b2e); }
+.rlcell.shake { animation: shake .3s; }
+.rl .pknote { margin: 10px 0 0; }
+.rlfoot { margin: 14px 0 0; text-align: center; font: 400 12px/1 Anton, Impact, sans-serif; letter-spacing: 2px; color: rgba(26,11,46,0.5); text-transform: uppercase; }
+.rlfoot:empty { display: none; }
+#lvName { text-overflow: clip; } #lvName .chev { margin-left: 6px; }
+.rl .rlface img.real { transform: none; object-position: 50% 50%; }
+.rlcell.locked { background-image: var(--rl-locked); background-size: cover; background-position: center; }
+.rlempty img { display: block; width: 100%; margin: 0 0 10px; border-radius: 6px; }
+.rlempty b { font-size: 26px; margin-bottom: 4px; }
+/* 浅色面板（选关、剧情回放）里没选中的章节按钮：奶白底墨字，不然看不见 */
+.rl .chip:not(.on):not(.locked), .pk .chip:not(.on):not(.locked) { color: var(--ink, #1a0b2e); background: var(--cream, #fff4e0); border: 3px solid var(--ink, #1a0b2e); box-shadow: 0 3px 0 var(--ink, #1a0b2e); }
+.rl .chip:not(.on) small, .pk .chip:not(.on) small { color: rgba(26,11,46,0.6); }
+/* 第 2 章：Mika 青绿边（尾巴同 Kira 朝右下） */
+.story .sb.who-mika::after { content: ''; position: absolute; width: 14px; height: 14px; background: #fff4e0;
+  border: 3px solid #1a0b2e; border-top: 0; border-left: 0; right: 22px; bottom: -9px; transform: rotate(45deg); border-color: #18b8a8; }
+.story .sb.who-mika { border-color: #18b8a8; box-shadow: 0 4px 0 #18b8a8; }
+/* 12-02 用户：按住剧情缩略图不放，图会被拖出来（浏览器的拖图 / iPhone 长按预览）。所有图片都不能拖，按钮里的图不接收按压 */
+img { -webkit-user-drag: none; user-drag: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+button img, .wstory img, .rlhero img, .rlcell img, .ph img, #storyImg, #viewImg { pointer-events: none; }
+button, .wstory, .rlhero, .rlcell { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+/* 12-02：过关缩略图下载好之前不显示（不闪上一关的旧图），用墨色网点底等着；断网时用陪玩的脸 + 提示 */
+.wstory.wait .wframe img { opacity: 0; }
+.wstory .wframe img { transition: opacity .18s; }
+.wstory.wait .wframe { background: radial-gradient(rgba(255,244,224,0.14) 1px, transparent 1.4px) 0 0 / 6px 6px, #2a1a44; }
+.wstory .wnet { display: none; position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 2; padding: 5px 8px; text-align: center;
+  font: 800 12px/1.3 -apple-system, system-ui, sans-serif; color: var(--cream, #fff4e0); background: rgba(26,11,46,0.85); border-radius: 6px; }
+.wstory.offline .wnet { display: block; }
+.wstory.offline .wframe img { filter: saturate(0.4) brightness(0.65); }
+.wstory.offline .wplay, .wstory.offline .whow { display: none; }
+.story .snet { display: none; position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); z-index: 2; max-width: 80%; padding: 12px 16px;
+  text-align: center; font: 800 15px/1.4 -apple-system, system-ui, sans-serif; color: #fff4e0; background: rgba(26,11,46,0.88); border: 3px solid #fff4e0; border-radius: 10px; }
+.story.offline .snet { display: block; }
+.story.offline #storyImg { visibility: hidden; }
+.story.offline .sstage { background: radial-gradient(rgba(255,244,224,0.12) 1px, transparent 1.4px) 0 0 / 7px 7px, #1a0b2e; }
+
+/* 12-02：刷新时先闪旧版画面的根治
+   1) 外观 class 已经写在 <html> 上，第一帧就是新版样式；
+   2) 游戏画好第一帧前（main.js 加 .ready 之前），顶栏、底部按钮、陪玩、提示条先不显示，免得看到空的关卡条和没图的角色框；
+   3) 旧的主页（章节 / 转盘 / 相册）正式流程已经不再打开，不显示时直接不渲染。 */
+html:not(.ready) #hud, html:not(.ready) #tools, html:not(.ready) #girl, html:not(.ready) #tip, html:not(.ready) #girlHit { visibility: hidden; }
+#menu:not(.show) { display: none; }
+.girl img:not([src]), .girl img[src=""] { visibility: hidden; }
+
+/* ---------- 12-03 选关 v2：沙滩排球 + 左右滑动的关卡数字 ---------- */
+.overlay.picker.bv { display: block; padding: 0; background: #000; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.bv .bvcourt { position: absolute; left: 0; right: 0; top: 0; bottom: calc(150px + env(safe-area-inset-bottom, 0px)); overflow: hidden; background: #665591; }
+/* 球场图 1024×1536 整张显示：宽度占满、贴底；上面空出来的地方是天空色（.bvcourt 的底色和图最上一行一样）。
+   比 2:3 更宽的屏幕（电脑、iPad 横放）按高度放，居中。人物位置都按这张图的百分比算，所以跟画面永远对齐 */
+.bv .bvstage { position: absolute; left: 50%; bottom: 0; width: 100%; aspect-ratio: 2 / 3; transform: translateX(-50%); }
+@supports (width: 1cqh) { .bv .bvcourt { container-type: size; } .bv .bvstage { width: min(100cqw, 66.667cqh); } }
+.bv .bvstage::after { content: ''; position: absolute; left: 0; right: 0; top: -1px; height: 7%; pointer-events: none; background: linear-gradient(#665591, rgba(102,85,145,0)); } /* 图的上边和天空色接缝处糊一下 */
+.bv .bvbgimg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; -webkit-user-drag: none; user-select: none; }
+.bv #bvSlots { position: absolute; inset: 0; }
+.bv .bvhead { position: absolute; left: 12px; right: 12px; top: calc(env(safe-area-inset-top, 0px) + 12px); display: flex; align-items: center; gap: 10px; z-index: 5; }
+.bv .bvhead b { font: 400 22px/1 Anton, Impact, sans-serif; letter-spacing: 1px; color: var(--cream, #fff4e0); text-shadow: 2px 3px 0 var(--ink, #1a0b2e); text-transform: uppercase; }
+/* 每个人一格：left/top/width/height 是图在球场图里的位置（JS 按像素换成百分比）。整格不接点击，只有中间的 .hit 接，免得前排的透明边挡住后排 */
+.bv .bvslot { position: absolute; pointer-events: none; }
+.bv .bvslot img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; -webkit-user-drag: none; user-select: none; }
+.bv .bvslot .hit { position: absolute; left: 18%; right: 18%; top: 4%; bottom: 6%; pointer-events: auto; }
+.bv .bvslot.pick .hit { cursor: pointer; }
+.bv .bvslot .shd { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(closest-side, rgba(40,16,52,.55), rgba(40,16,52,0)); }
+.bv .bvslot .glow { position: absolute; left: 50%; top: 45%; width: 130%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; pointer-events: none; opacity: 0;
+  background: radial-gradient(circle, rgba(255,201,60,.85) 0%, rgba(255,79,154,.55) 38%, rgba(255,79,154,0) 68%); }
+.bv .bvslot.sel .glow { animation: bvPulse 2.8s ease-in-out infinite; }
+@keyframes bvPulse { 0%, 100% { opacity: .35; transform: translate(-50%, -50%) scale(.92); } 50% { opacity: .9; transform: translate(-50%, -50%) scale(1.05); filter: hue-rotate(-25deg); } }
+/* 名牌放在头顶上方 */
+.bv .bvslot .tag { position: absolute; left: 50%; top: 0; transform: translate(-50%, -100%); z-index: 2; pointer-events: auto; padding: 3px 8px 4px; font: 400 12px/1 Anton, Impact, sans-serif; letter-spacing: 1px;
+  border: 2px solid var(--ink, #1a0b2e); border-radius: 4px; background: var(--cream, #fff4e0); color: var(--ink, #1a0b2e); box-shadow: 0 3px 0 var(--ink, #1a0b2e); white-space: nowrap; }
+.bv .bvslot.sel .tag { background: linear-gradient(180deg, var(--sun1, #ffc93c), var(--sun2, #ff8a4c)); }
+.bv .bvslot.viv .tag { background: #fff; color: #b0123a; }
+.bv .bvslot.nico .tag { background: var(--ink, #1a0b2e); color: var(--cream, #fff4e0); border-color: var(--cream, #fff4e0); }
+.bv .bvslot.shake { animation: bvShake .4s; }
+@keyframes bvShake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+.bv .bvtoast { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); z-index: 9; padding: 8px 12px; border: 2.5px solid var(--ink, #1a0b2e); border-radius: 10px; background: var(--cream, #fff4e0);
+  color: var(--ink, #1a0b2e); font-weight: 800; box-shadow: 0 4px 0 var(--ink, #1a0b2e); opacity: 0; transition: opacity .2s; pointer-events: none; white-space: nowrap; }
+.bv .bvtoast.on { opacity: 1; }
+.bv .bvpanel { position: absolute; left: 0; right: 0; bottom: 0; height: calc(156px + env(safe-area-inset-bottom, 0px)); padding: 12px 0 env(safe-area-inset-bottom, 0px); background: var(--cream, #fff4e0); color: var(--ink, #1a0b2e);
+  border-top: 3px solid var(--ink, #1a0b2e); border-radius: 18px 18px 0 0; display: flex; flex-direction: column; gap: 4px; }
+.bv .bvsh { display: flex; align-items: center; gap: 8px; padding: 0 12px; }
+.bv .bvsh b { font: 400 18px/1 Anton, Impact, sans-serif; letter-spacing: 1px; }
+.bv .bvsh span { font-weight: 700; opacity: .65; font-size: 13px; }
+.bv .bvbg { margin-left: auto; border: 2.5px solid var(--ink, #1a0b2e); border-radius: 10px; padding: 6px 10px; background: #fff; color: var(--ink, #1a0b2e); font-weight: 900; font-size: 12px; box-shadow: 0 3px 0 var(--ink, #1a0b2e); }
+.bv .bvbg.on { background: var(--ink, #1a0b2e); color: var(--cream, #fff4e0); }
+/* 最新一关：大号橙色，靠在最右边；前面的关：小一号灰色、打勾。往左滑看更早的，点数字直接进关 */
+.bv .bvstrip { flex: 1; display: flex; align-items: center; gap: 14px; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding: 0 18px; overscroll-behavior-x: contain; }
+.bv .bvstrip::-webkit-scrollbar { display: none; }
+.bv .bvstrip::before { content: ''; margin-left: auto; }
+.bv .pkcell { flex: none; position: relative; width: 56px; height: 56px; border: 3px solid #7a6e86; border-radius: 12px; display: flex; align-items: center; justify-content: center;
+  font: 400 24px/1 Anton, Impact, sans-serif; color: #6e6478; background: #f2efee; box-shadow: 0 4px 0 #6e6478; padding: 0; }
+.bv .pkcell.done::after { content: '✓'; position: absolute; right: 5px; top: 3px; font: 900 11px/1 sans-serif; }
+.bv .pkcell.hard::before { content: attr(data-hard); position: absolute; bottom: 3px; font: 800 8px/1 sans-serif; color: #b0123a; }
+.bv .pkcell.latest { width: 76px; height: 76px; border: 4px solid var(--ink, #1a0b2e); border-radius: 14px; font-size: 34px; color: var(--ink, #1a0b2e);
+  background: linear-gradient(180deg, var(--sun1, #ffc93c), var(--sun2, #ff8a4c)); box-shadow: 0 6px 0 var(--ink, #1a0b2e); }
+.bv .pkcell.latest.done::after { content: none; }
+@media (prefers-reduced-motion: reduce) { .bv .bvslot.sel .glow { animation: none; opacity: .7; } }
+
+/* 新手引导（第 1-3 关）：期间设置、选关、重来、点陪玩都不可用，不能取消；第 1 关还没教提示键，先灰掉 */
+html.guiding #btnSettings, html.guiding #lvName, html.guiding #btnReset { pointer-events: none; }
+html.guiding #btnSettings, html.guiding #btnReset { opacity: 0.3; }
+html.guiding #girlHit { display: none; }
+html.guide-nohint #btnHint { opacity: 0.3; pointer-events: none; }
+#btnHint.glow { animation: hintGlow 1s ease-in-out infinite; }
+@keyframes hintGlow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 214, 64, 0); }
+  50% { box-shadow: 0 0 0 7px rgba(255, 214, 64, 0.5), 0 0 22px 6px rgba(255, 214, 64, 0.7); }
+}

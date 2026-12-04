@@ -94,15 +94,23 @@
     };
   }
 
-  const initState = (G) => ({ angles: G.angles0.slice(), ring: G.ringAlive0.slice(), link: G.linkAlive0.slice() });
-  const cloneState = (s) => ({ angles: s.angles.slice(), ring: s.ring.slice(), link: s.link.slice() });
+  // cut：夹套被主环带走了（缺口对着夹套时主环转走了）。主环转回原来的角度、缺口还对着那里，就重新挂上（cut 变回 0）。
+  const initState = (G) => ({ angles: G.angles0.slice(), ring: G.ringAlive0.slice(), link: G.linkAlive0.slice(), cut: G.links.map(() => 0) });
+  const cloneState = (s) => ({ angles: s.angles.slice(), ring: s.ring.slice(), link: s.link.slice(), cut: s.cut ? s.cut.slice() : s.link.map(() => 0) });
+  // 夹套还挂在被扣环上（咬着或张开都算），没被主环带走
+  const attachedL = (s, L) => s.ring[L.owner] && s.ring[L.held] && !(s.cut && s.cut[L.k]);
 
   function ownsLive(G, s, i) { return G.links.some((L) => s.link[L.k] && L.owner === i); }
   function linkCount(G, s, i) { return G.links.reduce((n, L) => n + (s.link[L.k] && (L.owner === i || L.held === i) ? 1 : 0), 0); }
+  // 主人环身上还有夹套挂在一只活着的环上（咬着或张开都算）。
+  // 夹套的世界坐标是建关卡时算死的，主人环一转它就该跟着甩出去 —— 所以这种状态下主人环不许转。
+  const ownsAttached = (G, s, i) => G.links.some((L) => L.owner === i && L.mode !== 'bar' && attachedL(s, L));
 
   // 不能转的原因：null 表示可以转
   function blockReason(G, s, i) {
     if (!s.ring[i]) return 'gone';
+    // 12-03 用户（第 20 关）：被扣环的缺口正对着夹套时，夹套是空的，主环可以转。
+    // 只要还有一个夹套咬着，主环就转不动；张开的夹套会在主环转动时被带走（见 sweep 的 cut）。
     if (ownsLive(G, s, i)) return 'owner';
     const R = G.rings[i];
     if (R.kind !== 'bar' && !R.gap && !R.knobs.length && !G.links.some((L) => L.owner === i)) return 'closed';
@@ -110,14 +118,23 @@
   }
 
   // 凸起的采样圆（世界坐标）：关卡自带的凸钉 + 滑脱后留下的空夹套杆
+  // 12-02 修：夹套张开（缺口正对着它）时，原来不算碰撞，别的环会直接穿过去。
+  // 现在只要连接不是咬着的状态，杆和夹套就算主人环的凸起；只对“它扣着的那只环”不算（skip），那只环要能从缺口里穿过、再转回来重新扣上。
   function knobCircles(G, s, i, ang) {
     const R = G.rings[i], out = [];
     for (const L of G.links) {
-      if (L.owner !== i || s.link[L.k] || s.ring[L.held]) continue;
+      if (L.owner !== i || s.link[L.k]) continue;
       const a = L.stubAt + ang, c = Math.cos(a), sn = Math.sin(a), sg = L.stubIn ? -1 : 1;
-      for (let t = TUBE / 2 + STEM / 2; t < L.stubLen - 6; t += 4) out.push({ x: R.x + c * (R.r + sg * t), y: R.y + sn * (R.r + sg * t), rad: STEM / 2 });
+      // 带走的夹套：只有在原位附近、被扣环的缺口又正对着原位时，才能从缺口里进出，不和被扣环算碰撞
+      // cutSkip：这个豁免只在主环自己转的时候用；被扣环转动时，夹套照常挡它
+      let skip = attachedL(s, L) ? L.held : -1, cutSkip = false;
+      if (skip < 0 && s.cut && s.cut[L.k] && s.ring[L.held] && isOpen(G, s, L)) {
+        const e0 = R.r + sg * L.stubLen;
+        if (Math.hypot(R.x + c * e0 - L.cx, R.y + sn * e0 - L.cy) < TUBE + CLAMP_LEN * 1.5) { skip = L.held; cutSkip = true; }
+      }
+      for (let t = TUBE / 2 + STEM / 2; t < L.stubLen - 6; t += 4) out.push({ x: R.x + c * (R.r + sg * t), y: R.y + sn * (R.r + sg * t), rad: STEM / 2, skip, cutSkip });
       const e = R.r + sg * L.stubLen; // 空夹套中心，原来套在被扣环的管子上
-      out.push({ x: R.x + c * e, y: R.y + sn * e, rad: CLAMP_LEN / 2 });
+      out.push({ x: R.x + c * e, y: R.y + sn * e, rad: CLAMP_LEN / 2, skip, cutSkip });
     }
     for (const k of R.knobs) {
       // rad：凸钉末端半径，默认 KNOB。炸弹用它（16），碰撞和校验都按真实大小算
@@ -168,8 +185,8 @@
     for (let j = 0; j < G.rings.length; j++) {
       if (j === i || !s.ring[j]) continue;
       const Q = G.rings[j];
-      for (const p of mine) if (hitsPiece(Q, s.angles[j], p)) return p;
-      if (Q.kind !== 'bar') for (const q of knobCircles(G, s, j, s.angles[j])) obstacles.push(q);
+      for (const p of mine) if (p.skip !== j && hitsPiece(Q, s.angles[j], p)) return p;
+      if (Q.kind !== 'bar') for (const q of knobCircles(G, s, j, s.angles[j])) { if (q.skip !== i || q.cutSkip) obstacles.push(q); }
       else if (R.kind !== 'bar') for (const q of barCircles(Q, s.angles[j])) obstacles.push(q);
     }
     for (const L of G.links) {
@@ -184,6 +201,14 @@
       if (R.kind !== 'bar' && hitsTube(R, ang, q)) return q;
     }
     return null;
+  }
+
+  // 这条连接现在是否咬着（纯几何，无记忆）：
+  // 缺口在夹套上 = 张开；缺口离开夹套 = 重新扣上。主人或被扣环飞走 = 这条连接没了。
+  // 对照原作 Threading 约束：每帧按几何重新成立，所以支持“反复进出”。
+  function linkLive(G, s, L) {
+    if (!attachedL(s, L)) return false;
+    return !isOpen(G, s, L);
   }
 
   // 这条连接现在是否松开（夹套落在缺口里 / 套筒已经离开直杆）
@@ -251,7 +276,7 @@
       if (j === i || !s.ring[j]) continue;
       const Q = G.rings[j];
       pieces.push(j);
-      if (Q.kind !== 'bar') for (const q of knobCircles(G, s, j, s.angles[j])) obstacles.push(q);
+      if (Q.kind !== 'bar') for (const q of knobCircles(G, s, j, s.angles[j])) { if (q.skip !== i || q.cutSkip) obstacles.push(q); }
       else if (R.kind !== 'bar') for (const q of barCircles(Q, s.angles[j])) obstacles.push(q);
     }
     for (const L of G.links) {
@@ -284,7 +309,7 @@
     const mine = R.kind === 'bar' ? barCircles(R, ang) : ctx.mine ? knobCircles(G, s, i, ang) : [];
     for (const j of ctx.pieces) {
       const Q = G.rings[j];
-      for (const p of mine) if (hitsPiece(Q, s.angles[j], p)) return p;
+      for (const p of mine) if (p.skip !== j && hitsPiece(Q, s.angles[j], p)) return p;
     }
     for (const q of ctx.obs) {
       for (const p of mine) if (hitsCircle(p, q)) return { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
@@ -295,17 +320,25 @@
 
   /*
    * 把环 i 往 delta 方向转，逐步检测碰撞和滑脱（会原地修改 s）。
-   * events 记录过程中发生的事：{type:'open', k} / {type:'fly', i} / {type:'hit', p}
+   * events 记录过程中发生的事：{type:'open'|'close', k} / {type:'fly', i} / {type:'hit', p}
    *
-   * 滑脱：缺口扫到夹套上，这一根管子就被掏空了 —— 连接当场断开，不用等这只环身上的
-   * 所有夹套都松。11-29 之前是「整只环的夹套全对上才断」，但一只环常常被 2 个夹套扣着
-   * （100 关里有 69 只），两个夹套角度差的活口只有几度甚至 0.4°，手指根本对不出来，
-   * 主人环就被永久锁死（第 8、19 关用户报的就是这个）。现在一根一根松。
+   * 滑脱：缺口扫到夹套上，这一根管子就被掏空 —— 这条连接当场张开，不用等这只环身上的
+   * 所有夹套都张开。一只环常常被 2 个夹套扣着（100 关里有 69 只），两个夹套角度差可能
+   * 到 180°，不可能同时落进缺口，所以只能一根一根松。
+   *
+   * 12-02 改回原作：张开不是永久的。缺口继续转、离开夹套，连接就重新扣上（支持反复进出）。
+   * 夹套真正消失只有两种途径：主人环飞走（夹套跟着走），或被扣环飞走（夹套留在主人环上变成废件）。
    */
   function sweep(G, s, i, delta, events) {
     const dir = Math.sign(delta), bar = G.rings[i].kind === 'bar';
     let left = Math.abs(delta), moved = 0;
     const mineL = G.links.filter((L) => L.held === i);
+    // 主环转动时把张开的夹套带走：离开原位后它只是主环身上的凸起，会挡别的环，也会挡原来的被扣环
+    const take = bar ? [] : G.links.filter((L) => L.owner === i && L.mode !== 'bar' && !s.link[L.k] && attachedL(s, L));
+    if (!s.cut) s.cut = s.link.map(() => 0);
+    for (const L of take) s.cut[L.k] = 1;
+    // 带走的夹套：主环转回原角度（夹套回到原位）、缺口还对着那里，就重新挂上
+    const away = bar ? [] : G.links.filter((L) => L.owner === i && L.mode !== 'bar' && s.cut[L.k] && !take.includes(L));
     let ctx = sweepCtx(G, s, i);
     while (left > 1e-9) {
       if (!s.ring[i]) break;
@@ -316,20 +349,34 @@
       s.angles[i] = next;
       moved += dir * st;
       left -= st;
-      let released = false;
-      for (const L of mineL) {
-        if (!s.link[L.k] || !isOpen(G, s, L)) continue;
-        // 夹套整个落进缺口：管子没了，套筒就是空的了，这根连接不会再扣回来
-        s.link[L.k] = false;
-        released = true;
-        if (events) events.push({ type: 'open', k: L.k });
+      // 这一步跨过了原角度（或正好停在上面）：吸到原角度再判断
+      const h0 = away.length ? angDiff(next - dir * st, G.angles0[i]) : 0, h1 = away.length ? angDiff(next, G.angles0[i]) : 0;
+      if (away.length && (Math.abs(h1) < 1e-6 || (Math.sign(h0) !== Math.sign(h1) && Math.abs(h0) < st * 2))) {
+        const back = away.filter((L) => s.cut[L.k] && s.ring[L.held] && isOpen(G, s, L));
+        if (back.length) {
+          moved -= h1; s.angles[i] = G.angles0[i];
+          for (const L of back) { s.cut[L.k] = 0; if (events) events.push({ type: 'reattach', k: L.k }); }
+          left = 0; ctx = sweepCtx(G, s, i); // 挂上就停在原位
+        }
       }
-      if (released) {
+      // 连接状态按几何实时刷新（对照原作）：缺口扫到夹套就张开，缺口再离开就重新扣上。
+      // 所以“转出去、再转回来”是合法走法，夹套不会一次性报废。
+      let changed = false;
+      for (const L of mineL) {
+        const live = linkLive(G, s, L);
+        if (s.link[L.k] === live) continue;
+        s.link[L.k] = live;
+        changed = true;
+        if (events) events.push({ type: live ? 'close' : 'open', k: L.k });
+      }
+      if (changed) {
         cascade(G, s, events);   // 松开的连接可能让这只环（或别的环）整只飞走
         if (!s.ring[i]) break;
-        ctx = sweepCtx(G, s, i); // 主人环身上多了一根空夹套，障碍物要重算
+        ctx = sweepCtx(G, s, i); // 夹套一开一合都会改变障碍物，重算
       }
     }
+    if (Math.abs(moved) < 1e-9) for (const L of take) s.cut[L.k] = 0; // 一步都没转动，夹套还在原处
+    else if (take.length && events) for (const L of take) events.push({ type: 'cut', k: L.k });
     return moved;
   }
 
@@ -347,16 +394,20 @@
       const mine = G.links.filter((L) => s.link[L.k] && L.held === i);
       const aim = (target) => { const d = angDiff(target, R.gap.at + s.angles[i]); out.push(d, d > 0 ? d - TAU : d + TAU); };
       for (const L of mine) aim(L.clampAng);
+      // 被主环带走的夹套：缺口对回它的原位，主环才能转回来重新挂上
+      if (s.cut) for (const L of G.links) if (L.held === i && s.cut[L.k] && s.ring[L.owner]) aim(L.clampAng);
       for (let a = 0; a < mine.length; a++) for (let b = a + 1; b < mine.length; b++) {
         const dd = angDiff(mine[b].clampAng, mine[a].clampAng);
         if (Math.abs(dd) < 2 * R.releaseHalf) aim(mine[a].clampAng + dd / 2);
       }
     }
     if (R.knobs.length || G.links.some((L) => L.owner === i)) out.push(TAU - 1e-6, -TAU + 1e-6); // 转到底，用来挪开凸起
+    // 带走过夹套的主环：转回原角度，让夹套重新挂上
+    if (s.cut && G.links.some((L) => L.owner === i && s.cut[L.k] && s.ring[L.held])) { const d = angDiff(G.angles0[i], s.angles[i]); if (Math.abs(d) > 1e-6) out.push(d, d > 0 ? d - TAU : d + TAU); }
     return out;
   }
 
-  const stateKey = (s, G) => s.angles.map((a, i) => (!s.ring[i] ? 'x' : G && G.rings[i].kind === 'bar' ? 'b' + Math.round(a / 3) : Math.round(a / DEG / 2) % 180)).join(',') + '|' + s.link.map(Number).join('');
+  const stateKey = (s, G) => s.angles.map((a, i) => (!s.ring[i] ? 'x' : G && G.rings[i].kind === 'bar' ? 'b' + Math.round(a / 3) : Math.round(a / DEG / 2) % 180)).join(',') + '|' + s.link.map(Number).join('') + (s.cut ? '|' + s.cut.map(Number).join('') : '');
 
   // 广度优先求最少拖动次数
   function solve(G, start, opts) {
@@ -487,6 +538,6 @@
 
   root.RRCore = {
     TAU, DEG, TUBE, STEM, CLAMP_LEN, KNOB, BAR, barCircles, norm, angDiff, build, initState, cloneState,
-    ownsLive, linkCount, blockReason, isOpen, cascade, knobCircles, collision, releases, flyers, sweep, candidateMoves, solve, solveFast, hintMove, hintBudget, validate,
+    ownsLive, attachedL, linkCount, blockReason, isOpen, linkLive, cascade, knobCircles, collision, releases, flyers, sweep, candidateMoves, solve, solveFast, hintMove, hintBudget, validate,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
